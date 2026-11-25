@@ -1,0 +1,496 @@
+<!doctype html>
+
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width,initial-scale=1" name="viewport" />
+    <title>SplatForge · 3DGS 物理漫游</title>
+    <link href="data:," rel="icon" />
+    <link href="./tokens.css" rel="stylesheet" />
+    <link href="./style.css" rel="stylesheet" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./addons/",
+          "@sparkjsdev/spark": "./vendor/spark.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <svg aria-hidden="true" class="symbols">
+      <symbol id="i-stack" viewBox="0 0 24 24">
+        <path d="m3 7 9-5 9 5-9 5z M3 12l9 5 9-5 M3 17l9 5 9-5"></path>
+      </symbol>
+      <symbol id="i-world" viewBox="0 0 24 24">
+        <path d="m3 7 9-5 9 5v10l-9 5-9-5z M3 7l9 5 9-5 M12 12v10"></path>
+      </symbol>
+      <symbol id="i-scan" viewBox="0 0 24 24">
+        <circle cx="8" cy="9" r="1.5" fill="currentColor" stroke="none"></circle>
+        <circle cx="15.5" cy="7.5" r="1.5" fill="currentColor" stroke="none"></circle>
+        <circle cx="12" cy="13" r="1.75" fill="currentColor" stroke="none"></circle>
+        <circle cx="7" cy="16" r="1.25" fill="currentColor" stroke="none"></circle>
+        <circle cx="17" cy="15.5" r="1.5" fill="currentColor" stroke="none"></circle>
+        <path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path>
+      </symbol>
+      <symbol id="i-cal" viewBox="0 0 24 24">
+        <path d="m3 15 9-5 9 5-9 5z M12 3v5m-3-2 3 2 3-2"></path>
+      </symbol>
+      <symbol id="i-edit" viewBox="0 0 24 24">
+        <path d="M4 7h7m4 0h5M4 17h4m4 0h8"></path>
+        <circle cx="13" cy="7" r="2"></circle>
+        <circle cx="10" cy="17" r="2"></circle>
+      </symbol>
+      <symbol id="i-upload" viewBox="0 0 24 24">
+        <path d="M12 15V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+      </symbol>
+      <symbol id="i-download" viewBox="0 0 24 24">
+        <path d="M12 4v11m0 0-4-4m4 4 4-4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"></path>
+      </symbol>
+      <symbol id="i-sidebar" viewBox="0 0 24 24">
+        <rect x="3" y="4" width="18" height="16" rx="3"></rect>
+        <path d="M9 4v16"></path>
+      </symbol>
+      <symbol id="i-reframe" viewBox="0 0 24 24">
+        <path d="M8 4H5a1 1 0 0 0-1 1v3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"></path>
+        <circle cx="12" cy="12" r="2"></circle>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18"></path>
+      </symbol>
+      <symbol id="i-walk" viewBox="0 0 24 24">
+        <circle cx="13" cy="5" r="2"></circle>
+        <path d="m10 21 2-6 3 2v4M9 12l2-3 4 1 2 3M11 9l-2 4-3 1"></path>
+      </symbol>
+      <symbol id="i-prop" viewBox="0 0 24 24">
+        <path d="M12 5v14M5 12h14"></path>
+      </symbol>
+    </svg>
+
+    <div class="shell" id="shell">
+      <aside aria-label="世界列表与文件" class="rail" data-aria-en="Worlds and files" data-aria-zh="世界列表与文件" id="rail">
+        <div class="rail-head">
+          <span class="brand-name">SplatForge</span>
+          <button
+            aria-controls="rail"
+            aria-expanded="true"
+            aria-label="收起侧栏"
+            class="icon-btn"
+            data-aria-en="Hide sidebar"
+            data-aria-zh="收起侧栏"
+            data-title-en="Hide sidebar"
+            data-title-zh="收起侧栏"
+            id="railCollapse"
+            title="收起侧栏"
+            type="button"
+          >
+            <svg aria-hidden="true" class="icon"><use href="#i-sidebar"></use></svg>
+          </button>
+        </div>
+
+        <div class="rail-action">
+          <button class="import-btn" id="pick" type="button">
+            <svg aria-hidden="true" class="icon"><use href="#i-upload"></use></svg>
+            <span data-en="Import 3DGS" data-zh="导入 3DGS 转化">导入 3DGS 转化</span>
+          </button>
+          <p class="rail-hint" data-en=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip" data-zh=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip">
+            .spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip
+          </p>
+          <input hidden="" id="files" accept=".spz,.ply,.splat,.ksplat,.sog,.world.zip,.object.zip" type="file" />
+        </div>
+
+        <nav aria-label="世界导航" class="rail-nav" data-aria-en="World navigation" data-aria-zh="世界导航">
+          <div class="nav-group" hidden="" id="customGroup">
+            <div class="nav-label" data-en="Current local world" data-zh="当前本地世界">当前本地世界</div>
+            <button aria-current="false" class="nav-item" id="customWorld" type="button">
+              <svg aria-hidden="true" class="icon nav-icon"><use href="#i-world"></use></svg>
+              <span class="nav-body">
+                <span class="nav-row">
+                  <span class="nav-title" id="customName"></span>
+                  <span class="format-tag" id="customFormat">3DGS</span>
+                </span>
+                <span class="nav-sub" data-en="Imported from your device" data-zh="来自本机文件">来自本机文件</span>
+              </span>
+            </button>
+          </div>
+
+          <section class="nav-group curated-group" id="sceneGroup" aria-labelledby="sceneGroupTitle" hidden>
+            <h2 class="nav-label" id="sceneGroupTitle" data-zh="示例空间" data-en="Example scenes">示例空间</h2>
+            <div id="sceneExamples"></div>
+          </section>
+          <section class="nav-group curated-group" id="objectGroup" aria-labelledby="objectGroupTitle" hidden>
+            <h2 class="nav-label" id="objectGroupTitle" data-zh="示例物体" data-en="Example objects">示例物体</h2>
+            <div id="objectExamples"></div>
+          </section>
+        </nav>
+
+        <div class="rail-footer">
+          <button class="footer-btn" id="exportTrigger" type="button" popovertarget="exportPopover">
+            <svg aria-hidden="true" class="icon"><use href="#i-download"></use></svg>
+            <span data-zh="导出" data-en="Export">导出</span>
+          </button>
+          <section class="export-popover" id="exportPopover" popover="auto" aria-label="导出" data-aria-zh="导出" data-aria-en="Export">
+            <button class="export-choice" type="button" id="save" popovertarget="exportPopover" popovertargetaction="hide">
+              <strong class="scene-only" data-zh="完整世界包" data-en="World package">完整世界包</strong>
+              <strong class="object-only" data-zh="标准物体包" data-en="Object package">标准物体包</strong>
+              <code class="scene-only">.world.zip</code><code class="object-only">.object.zip</code>
+              <small class="scene-only" data-zh="含碰撞，可再次打开" data-en="Includes collision for reuse">含碰撞，可再次打开</small>
+              <small class="object-only" data-zh="含模型、阴影与碰撞" data-en="Model, shadow and collision">含模型、阴影与碰撞</small>
+            </button>
+            <button class="export-choice scene-only" type="button" id="exportCollider" popovertarget="exportPopover" popovertargetaction="hide">
+              <strong data-zh="通用引擎碰撞文件" data-en="Engine collision files">通用引擎碰撞文件</strong>
+              <code>GLB + JSON</code>
+              <small data-zh="导入游戏引擎" data-en="For Unity, Godot or Unreal">导入游戏引擎</small>
+            </button>
+            <button class="export-choice object-only" type="button" id="exportCleanSpz" popovertarget="exportPopover" popovertargetaction="hide">
+              <strong data-zh="纯干净 3DGS 文件" data-en="Clean 3DGS file">纯干净 3DGS 文件</strong><code>.spz</code>
+              <small data-zh="已裁背景，摆正落地" data-en="Cropped, upright and grounded">已裁背景，摆正落地</small>
+            </button>
+            <button class="export-choice" type="button" id="copySnippet" popovertarget="exportPopover" popovertargetaction="hide">
+              <strong data-zh="复制 Three.js 接入代码" data-en="Copy Three.js loader code">复制 Three.js 接入代码</strong>
+              <small data-zh="直接接入网页项目" data-en="Load in your web app">直接接入网页项目</small>
+            </button>
+            <label class="bake-option scene-only"><input type="checkbox" id="bakeSceneSpz" />
+              <span data-en="Bake alignment and trim dust (≤ 50 MiB)" data-zh="烘焙正立与去浮尘（≤ 50 MiB）">烘焙正立与去浮尘（≤ 50 MiB）</span>
+            </label>
+          </section>
+          <div class="rail-meta">
+            <span class="local-pill">
+              <span aria-hidden="true" class="local-dot"></span>
+              <span data-en="Runs locally · No upload" data-zh="纯本地运行 · 不上传文件">纯本地运行 · 不上传文件</span>
+            </span>
+          </div>
+        </div>
+      </aside>
+
+      <div class="rail-scrim" id="railScrim"></div>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-left">
+            <button
+              aria-controls="rail"
+              aria-expanded="true"
+              aria-label="展开侧栏"
+              class="icon-btn rail-expand"
+              data-aria-en="Show sidebar"
+              data-aria-zh="展开侧栏"
+              data-title-en="Show sidebar"
+              data-title-zh="展开侧栏"
+              id="library"
+              title="展开侧栏"
+              type="button"
+            >
+              <svg aria-hidden="true" class="icon"><use href="#i-sidebar"></use></svg>
+            </button>
+            <h1 class="world-title" id="filename">正在载入世界…</h1>
+            <span class="status-pill" data-tone="neutral" id="statusBadge"></span>
+          </div>
+
+          <div class="topbar-right">
+            <button
+              aria-label="重置视角"
+              class="icon-btn"
+              data-aria-en="Reset view"
+              data-aria-zh="重置视角"
+              data-title-en="Reset view"
+              data-title-zh="重置视角"
+              id="reframe"
+              title="重置视角"
+              type="button"
+            >
+              <svg aria-hidden="true" class="icon"><use href="#i-reframe"></use></svg>
+            </button>
+            <button
+              aria-controls="editor"
+              aria-expanded="false"
+              class="subtle-btn"
+              data-title-en="Adjustments"
+              data-title-zh="微调"
+              id="tools"
+              title="微调"
+              type="button"
+            >
+              <svg aria-hidden="true" class="icon"><use href="#i-edit"></use></svg>
+              <span class="btn-label" data-en="Adjustments" data-zh="微调">微调</span>
+            </button>
+            <button aria-label="Switch to English" class="lang-btn" id="language" type="button">EN</button>
+            <button class="primary" hidden id="saveBack" type="button" data-en="Save back to file" data-zh="保存回原文件">保存回原文件</button>
+            <button aria-pressed="false" class="primary object-only" id="objectPreview" type="button">
+              <span class="edit-label" data-en="Preview on stage" data-zh="成品预览">成品预览</span>
+              <span class="preview-label" data-en="Back to editing" data-zh="返回编辑">返回编辑</span>
+            </button>
+            <button aria-pressed="false" class="primary" id="walk" type="button">
+              <span data-en="Walk" data-zh="开始漫游">开始漫游</span>
+            </button>
+            <button aria-pressed="false" class="primary" hidden="" id="prepare" type="button">
+              <span data-en="Finish review" data-zh="结束验货">结束验货</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="workspace-body">
+          <main class="stage">
+            <div class="viewport-frame">
+              <canvas
+                aria-label="三维世界视口"
+                data-aria-en="3D viewport"
+                data-aria-zh="三维世界视口"
+                id="canvas"
+                tabindex="0"
+              ></canvas>
+
+              <section id="emptyState" class="empty-state" aria-labelledby="emptyTitle" hidden>
+                <div class="empty-card">
+                  <svg aria-hidden="true" class="icon empty-icon"><use href="#i-upload"></use></svg>
+                  <h2 id="emptyTitle" data-zh="拖入任意 3DGS 文件，自动转为标准 3D 资产" data-en="Drop a 3DGS file to convert it into a standard 3D asset">拖入任意 3DGS 文件，自动转为标准 3D 资产</h2>
+                  <p>.spz · .ply · .splat · .ksplat · .sog · .world.zip · .object.zip</p>
+                  <button class="primary" type="button" id="emptyPick" data-zh="选择本地文件" data-en="Choose a local file">选择本地文件</button>
+                </div>
+              </section>
+              <div class="world-rendering" data-en="Preparing the 3D view…" data-zh="正在准备 3D 画面…" hidden id="worldRendering" role="status">正在准备 3D 画面…</div>
+              <div id="wallActions" class="wall-actions scene-only" hidden>
+                <span data-en="1 collision wall selected" data-zh="已选中 1 块碰撞墙">已选中 1 块碰撞墙</span>
+                <button type="button" id="deleteWall" data-en="Delete wall (Delete)" data-zh="删除这块墙 (Delete)">删除这块墙 (Delete)</button>
+                <button type="button" id="cancelWall" data-en="Cancel" data-zh="取消">取消</button>
+              </div>
+              <div id="levelGuide" class="level-guide" role="status" hidden>
+                <span data-en="Choose three points spread out like a triangle on the floor you want to level" data-zh="在想当成平地的区域，像画三角形一样分散点 3 下">在想当成平地的区域，像画三角形一样分散点 3 下</span>
+                <strong id="levelProgress">1/3</strong>
+              </div>
+              <div aria-hidden="true" class="dropveil">
+                <div class="dropveil-card">
+                  <svg aria-hidden="true" class="icon dropveil-icon"><use href="#i-upload"></use></svg>
+                  <p class="dropveil-title" data-en="Drop to open scan or package" data-zh="松开即可打开扫描或资产包">松开即可打开扫描或资产包</p>
+                  <p class="dropveil-sub" data-en=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip" data-zh=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip">
+                    .spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip
+                  </p>
+                </div>
+              </div>
+
+              <div aria-live="polite" class="toast" data-tone="info" id="message" role="status"></div>
+
+              <output class="object-only object-dimensions" id="objectDimensions" aria-label="物体尺寸" data-aria-zh="物体尺寸" data-aria-en="Object dimensions"></output>
+
+              <label class="scene-size walk-size scene-only" id="walkSceneSize" hidden>
+                  <span data-en="Scene size" data-zh="场景大小">场景大小</span>
+                  <input id="walkSceneScale" type="range" min="-0.6989700043360187" max="1" step="any" value="0" />
+                  <output for="walkSceneScale">1×</output>
+                </label>
+              <div class="walk-hud" hidden="" id="walking">
+                <button class="hud-btn" id="view" type="button">切换到第三人称</button>
+                <button aria-pressed="false" class="hud-btn" id="ghost" type="button">幽灵模式</button>
+              </div>
+            </div>
+          </main>
+
+
+          <aside hidden id="objectEditor" class="inspector object-only" aria-label="物体微调" data-aria-zh="物体微调" data-aria-en="Object adjustments">
+            <div class="inspector-head">
+              <span class="inspector-title" data-zh="物体微调" data-en="Object adjustments">物体微调</span>
+              <button class="icon-btn" type="button" id="closeObjectEditor" aria-label="关闭微调" data-aria-zh="关闭微调" data-aria-en="Close adjustments">
+                <svg aria-hidden="true" class="icon"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+            <div class="inspector-scroll">
+              <section class="studio-card">
+                <h2 data-zh="摆正朝向" data-en="Set upright">摆正朝向</h2>
+                <div class="studio-actions">
+                  <button class="soft-btn" id="objFlipUp" type="button" data-zh="上下翻转" data-en="Flip upside down">上下翻转</button>
+                  <button class="soft-btn" id="objZUp" type="button" data-zh="立正 90°" data-en="Turn upright 90°">立正 90°</button>
+                </div>
+                <details class="studio-fine">
+                  <summary data-zh="细调角度" data-en="Fine-tune angles">细调角度</summary>
+                  <label class="studio-slider"><span data-zh="俯仰" data-en="Pitch">俯仰</span><input id="objPitch" type="range" min="-180" max="180" step="1" value="0" /></label>
+                  <label class="studio-slider"><span data-zh="侧倾" data-en="Roll">侧倾</span><input id="objRoll" type="range" min="-180" max="180" step="1" value="0" /></label>
+                  <label class="studio-slider"><span data-zh="朝向" data-en="Yaw">朝向</span><input id="objYaw" type="range" min="-180" max="180" step="1" value="0" /></label>
+                </details>
+              </section>
+              <section class="studio-card">
+                <h2 data-zh="真实高度" data-en="Real height">真实高度</h2>
+                <label for="objTargetHeight" data-zh="实际高度" data-en="Real height">实际高度</label>
+                <div class="height-controls">
+                  <input id="objTargetHeight" type="number" min="0.000001" step="any" inputmode="decimal" required />
+                  <select id="objHeightUnit" aria-label="高度单位" data-aria-zh="高度单位" data-aria-en="Height unit"><option value="m">m</option><option value="cm">cm</option></select>
+                  <button class="soft-btn" id="objApplyHeight" type="button" data-zh="应用" data-en="Apply">应用</button>
+                </div>
+                <button class="soft-btn" id="objGroundCenter" type="button" data-zh="落底居中" data-en="Ground &amp; center">落底居中</button>
+              </section>
+              <section class="studio-card">
+                <h2 data-zh="裁掉背景" data-en="Crop the background">裁掉背景</h2>
+                <div class="studio-actions">
+                  <button class="soft-btn" id="objAutoCrop" type="button" data-zh="自动框选主体" data-en="Frame subject">自动框选主体</button>
+                  <button class="soft-btn" id="objResetCrop" type="button" data-zh="重置裁剪" data-en="Reset crop">重置裁剪</button>
+                </div>
+                <details class="studio-fine" id="manualCrop">
+                  <summary data-zh="手动微调裁剪边界" data-en="Adjust crop boundaries">手动微调裁剪边界</summary>
+                  <div class="crop-range-grid">
+                    <label class="studio-slider"><span data-zh="左" data-en="Left">左</span><input id="objCropXMin" type="range" /></label>
+                    <label class="studio-slider"><span data-zh="右" data-en="Right">右</span><input id="objCropXMax" type="range" /></label>
+                    <label class="studio-slider"><span data-zh="底" data-en="Bottom">底</span><input id="objCropYMin" type="range" /></label>
+                    <label class="studio-slider"><span data-zh="顶" data-en="Top">顶</span><input id="objCropYMax" type="range" /></label>
+                    <label class="studio-slider"><span data-zh="后" data-en="Back">后</span><input id="objCropZMin" type="range" /></label>
+                    <label class="studio-slider"><span data-zh="前" data-en="Front">前</span><input id="objCropZMax" type="range" /></label>
+                  </div>
+                  <label class="studio-slider dust-slider"><span data-zh="去浮尘强度" data-en="Dust removal">去浮尘强度</span><input id="objDust" type="range" min="0" max="0.95" step="0.01" /></label>
+                </details>
+              </section>
+            </div>
+          </aside>
+          <aside aria-label="微调" class="inspector" data-aria-en="Adjustments" data-aria-zh="微调" hidden="" id="editor">
+            <div class="inspector-head">
+              <span class="inspector-title" data-en="Adjustments" data-zh="微调">微调</span>
+              <button
+                aria-label="关闭微调"
+                class="icon-btn"
+                data-aria-en="Close adjustments"
+                data-aria-zh="关闭微调"
+                id="closeEditor"
+                type="button"
+              >
+                <svg aria-hidden="true" class="icon"><use href="#i-close"></use></svg>
+              </button>
+            </div>
+
+            <div class="inspector-scroll">
+              <section class="fix-card">
+                <h2 data-en="Orientation" data-zh="画面朝向">画面朝向</h2>
+                <div class="studio-actions">
+                  <button class="soft-btn" data-en="Flip upside down" data-zh="上下翻转" id="flipUp" type="button">上下翻转</button>
+                  <button aria-pressed="false" class="soft-btn" data-en="Level floor (3 clicks)" data-zh="点地板 3 下放平" id="three" type="button">点地板 3 下放平</button>
+                </div>
+              </section>
+              <section class="fix-card">
+                <h2 data-en="Real-world size" data-zh="真实大小">真实大小</h2>
+                <label class="scene-size">
+                  <span data-en="Scene size" data-zh="场景大小">场景大小</span>
+                  <input id="quickSceneScale" type="range" min="-0.6989700043360187" max="1" step="any" value="0" />
+                  <output for="quickSceneScale">1×</output>
+                </label>
+                <button aria-pressed="false" class="action-link" data-en="Measure two points" data-zh="量两点定尺" id="measureScale" type="button">量两点定尺</button>
+                <div class="ruler-card" hidden id="rulerBox">
+                  <p class="ruler-tip" data-en="For example, pick both sides of a doorway and enter 1.0 m." data-zh="例如点门框两侧填 1.0 米。">例如点门框两侧填 1.0 米。</p>
+                  <div class="ruler-readout" id="rulerReadout"></div>
+                  <div class="row fields">
+                    <label>
+                      <span data-en="Real distance (m)" data-zh="实际距离 m">实际距离 m</span>
+                      <input id="rulerMeters" min="0.05" max="500" step="0.05" type="number" value="1" />
+                    </label>
+                  </div>
+                  <div class="row">
+                    <button class="soft-btn" data-en="Apply" data-zh="应用比例" id="rulerApply" type="button">应用比例</button>
+                    <button class="soft-btn" data-en="Cancel" data-zh="取消" id="rulerCancel" type="button">取消</button>
+                  </div>
+                </div>
+              </section>
+              <section class="fix-card">
+                <h2 data-en="Collision and boundaries" data-zh="碰撞与边界">碰撞与边界</h2>
+                <button class="soft-btn" aria-pressed="false" id="toggleColliders" type="button">显示碰撞轮廓</button>
+                <p class="settings-hint" data-zh="开启后可直接点选删除挡路墙块" data-en="Select an obstructing wall to delete it.">开启后可直接点选删除挡路墙块</p>
+                <button class="soft-btn" id="safeZoneToggle" type="button" aria-pressed="false" data-en="Set clear walking area" data-zh="划定安全区">划定安全区</button>
+                <div id="safeZoneEdges" class="safe-edges" hidden>
+                  <label><span data-en="Left" data-zh="左">左</span><input id="safeMinX" type="range" step="0.01" /><output for="safeMinX"></output></label>
+                  <label><span data-en="Right" data-zh="右">右</span><input id="safeMaxX" type="range" step="0.01" /><output for="safeMaxX"></output></label>
+                  <label><span data-en="Back" data-zh="后">后</span><input id="safeMinZ" type="range" step="0.01" /><output for="safeMinZ"></output></label>
+                  <label><span data-en="Front" data-zh="前">前</span><input id="safeMaxZ" type="range" step="0.01" /><output for="safeMaxZ"></output></label>
+                </div>
+              </section>
+              <details class="disclosure professional-settings" id="professionalSettings">
+                <summary data-zh="专业设置" data-en="Advanced settings">专业设置</summary>
+                <div class="scene-only" id="advancedPanel">
+                  <div class="advanced-options">
+                    <button class="soft-btn" data-en="Rotate upright (Z→Y)" data-zh="旋转 90°" id="zUp" type="button">旋转 90°</button>
+                    <button class="soft-btn" data-en="Switch to interior" data-zh="切换到室内视角" id="cameraMode" type="button">切换到室内视角</button>
+                    <label class="human-size"><input id="humanReference" type="checkbox" /><span data-en="Show 1.7 m person" data-zh="显示 1.7 m 真人身高参照">显示 1.7 m 真人身高参照</span></label>
+                    <button class="soft-btn" data-en="Rebuild floor &amp; walls" data-zh="重新自动生成地板与墙" id="autoCollide" type="button">重新自动生成地板与墙</button>
+                  </div>
+                  <div class="disclosure-body">
+                    <label for="scale" class="scale-label" data-zh="世界比例" data-en="World scale">世界比例</label>
+                    <div class="scale-controls fields">
+                      <input id="scale" type="range" min="-2" max="2" step="0.01" value="0" />
+                      <input id="scaleValue" type="number" min="0.01" max="100" step="any" value="1" aria-label="精确倍率" data-aria-zh="精确倍率" data-aria-en="Exact scale factor" />
+                      <button id="resetScale" class="soft-btn" type="button" data-zh="重置 1×" data-en="Reset 1×">重置 1×</button>
+                    </div>
+                    <div class="row fields">
+                      <label>
+                        <span data-en="Pitch °" data-zh="俯仰 °">俯仰 °</span>
+                        <input id="tilt" step="1" type="number" value="0" />
+                      </label>
+                      <label>
+                        <span data-en="Roll °" data-zh="侧倾 °">侧倾 °</span>
+                        <input id="roll" step="1" type="number" value="0" />
+                      </label>
+                      <label>
+                        <span data-en="Height m" data-zh="高度 m">高度 m</span>
+                        <input id="height" step=".05" type="number" value="0" />
+                      </label>
+                    </div>
+                  </div>
+                  <section class="panel-section advanced-boundaries">
+                    <h2 data-en="Add collision surfaces" data-zh="手工添加碰撞面">手工添加碰撞面</h2>
+                    <div class="row">
+                      <select aria-label="边界形状" data-aria-en="Boundary shape" data-aria-zh="边界形状" id="shape">
+                        <option data-en="Box" data-zh="立方体" value="box">立方体</option>
+                        <option data-en="Plane" data-zh="平面" value="plane">平面</option>
+                      </select>
+                      <select aria-label="边界属性" data-aria-en="Boundary role" data-aria-zh="边界属性" id="role">
+                        <option data-en="Walkable floor" data-zh="可行走地面" value="floor">可行走地面</option>
+                        <option data-en="Blocking wall" data-zh="阻挡墙体" value="wall">阻挡墙体</option>
+                      </select>
+                    </div>
+                    <button class="action-link" id="add" type="button">
+                      <svg aria-hidden="true" class="icon"><use href="#i-prop"></use></svg>
+                      <span data-en="Add boundary" data-zh="添加边界">添加边界</span>
+                    </button>
+                  </section>
+                  <section class="panel-section">
+                    <h2>
+                      <svg aria-hidden="true" class="icon"><use href="#i-stack"></use></svg>
+                      <span data-en="Boundaries & props" data-zh="边界与物件">边界与物件</span>
+                    </h2>
+                    <select
+                      aria-label="选择场景物件"
+                      data-aria-en="Select scene object"
+                      data-aria-zh="选择场景物件"
+                      id="objects"
+                    ></select>
+                    <button class="action-link" id="prop" type="button">
+                      <svg aria-hidden="true" class="icon"><use href="#i-prop"></use></svg>
+                      <span data-en="Add test prop (GLB) · optional" data-zh="放入测试物件 (GLB) · 可选">放入测试物件 (GLB) · 可选</span>
+                    </button>
+                    <input accept=".glb" hidden="" id="propFile" type="file" />
+                    <div class="object-card" hidden="" id="editObject">
+                      <div class="row gizmo">
+                        <button class="tool-btn" data-en="Move" data-tool="translate" data-zh="移动" type="button">移动</button>
+                        <button class="tool-btn" data-en="Rotate" data-tool="rotate" data-zh="旋转" type="button">旋转</button>
+                        <button class="tool-btn" data-en="Scale" data-tool="scale" data-zh="缩放" type="button">缩放</button>
+                        <button class="tool-btn danger" data-en="Remove" data-zh="移除" id="delete" type="button">移除</button>
+                      </div>
+                      <div class="row fields" id="axes"></div>
+                    </div>
+                  </section>
+                </div>
+                <button class="soft-btn object-only" id="objToggleCollider" type="button" data-zh="显示碰撞 / 阴影轮廓" data-en="Show collision / shadow outline" aria-pressed="false">显示碰撞 / 阴影轮廓</button>
+                <div class="disclosure-body preferences">
+                  <button class="soft-btn" id="switchKind" type="button">
+                    <span class="scene-only" data-zh="切换为单个物体" data-en="Switch to object mode">切换为单个物体</span>
+                    <span class="object-only" data-zh="切换为漫游空间" data-en="Switch to scene mode">切换为漫游空间</span>
+                  </button>
+                  <label for="qualityOverride" data-zh="画质" data-en="Render quality">画质</label>
+                  <select id="qualityOverride">
+                    <option value="auto" data-zh="自动" data-en="Automatic">自动</option>
+                    <option value="smooth" data-zh="锁定流畅 1×" data-en="Lock to smooth 1×">锁定流畅 1×</option>
+                    <option value="sharp" data-zh="锁定清晰 2×" data-en="Lock to sharp 2×">锁定清晰 2×</option>
+                  </select>
+                </div>
+              </details>
+            </div>
+          </aside>
+        </div>
+      </div>
+    </div>
+
+    <script src="./app.js" type="module"></script>
+  </body>
+</html>

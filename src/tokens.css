@@ -1,0 +1,45 @@
+/* Luminous Pure-White Shell — Design Tokens */
+:root {
+  color-scheme: light;
+
+  /* Surface & Canvas */
+  --ui-bg-canvas: #ffffff;
+  --ui-bg-sidebar: #f9fafb;
+  --ui-bg-surface: #ffffff;
+  --ui-bg-subtle: #f1f4f8;
+  --ui-bg-hover: #f3f5f9;
+
+  /* Hairlines */
+  --ui-border-hairline: rgba(15, 23, 42, 0.06);
+  --ui-border-control: rgba(15, 23, 42, 0.11);
+
+  /* Typography */
+  --ui-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --ui-text-primary: #111315;
+  --ui-text-secondary: #4b5563;
+  --ui-text-muted: #8b949e;
+
+  /* Accents */
+  --ui-accent-primary: #1a1c1e;
+  --ui-accent-primary-hover: #2d3136;
+  --ui-accent-fg: #ffffff;
+  --ui-nav-active-bg: #eff4ff;
+  --ui-nav-active-fg: #1a56db;
+
+  /* Status */
+  --ui-status-ok-bg: #ecfdf5;
+  --ui-status-ok-fg: #15803d;
+  --ui-status-warn-bg: #fffbeb;
+  --ui-status-warn-fg: #b45309;
+  --ui-status-err-bg: #fef2f2;
+  --ui-status-err-fg: #b91c1c;
+
+  /* Radii & Shadows */
+  --ui-radius-viewport: 20px;
+  --ui-radius-card: 16px;
+  --ui-radius-pill: 999px;
+  --ui-shadow-float: 0 4px 20px rgba(15, 23, 42, 0.06);
+}

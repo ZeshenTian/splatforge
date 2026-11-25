@@ -1,0 +1,17 @@
+node_modules/
+dist/
+artifacts/
+.DS_Store
+.env
+.env.*
+local-only/
+*.tgz
+worlds/
+data/
+*.world.zip
+*.object.zip
+*.spz
+*.splat
+*.ksplat
+*.sog
+*.ply

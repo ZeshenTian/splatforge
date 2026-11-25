@@ -1,0 +1,256 @@
+import * as T from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { checkSplatPly, checkSplatRaw, checkSpz, readWorldSource, writeCollisionAssets, writeWorldBundle } from './files.js';
+import { disposeModelAssets } from './shared/dispose-model-assets.js';
+import { collisionMesh, scanFraming } from './geometry.js';
+
+export function binaryScene(root) {
+  return new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: false });
+}
+function matrix(values) {
+  if (!Array.isArray(values) || values.length !== 16 || !values.every(Number.isFinite))
+    throw new Error('世界包变换矩阵无效');
+  return new T.Matrix4().fromArray(values);
+}
+
+// Collider and prop GLBs are self-contained. Only codec binaries come from the local app.
+async function model(file, renderer) {
+  const manager = new T.LoadingManager();
+  const decoderBase = new URL('./addons/libs/', import.meta.url);
+  const basisPath = new URL('basis/', decoderBase).href;
+  const draco = new DRACOLoader().setDecoderPath(new URL('draco/gltf/', decoderBase).href);
+  const ktx = renderer && new KTX2Loader(manager).setTranscoderPath(basisPath).detectSupport(renderer);
+  manager.setURLModifier((uri) => {
+    if (/^(blob:|data:)/i.test(uri) || uri === basisPath + 'basis_transcoder.js' || uri === basisPath + 'basis_transcoder.wasm') return uri;
+    throw new Error('请将纹理和缓冲数据嵌入 GLB 文件');
+  });
+  try {
+    const loader = new GLTFLoader(manager).setMeshoptDecoder(MeshoptDecoder).setDRACOLoader(draco);
+    if (ktx) loader.setKTX2Loader(ktx);
+    const gltf = await loader.parseAsync(await file.arrayBuffer(), '');
+    gltf.scene.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    return gltf.scene;
+  } finally {
+    draco.dispose();
+    if (ktx?.transcoderPending) ktx.dispose();
+  }
+}
+
+export async function addProp(world, file, transform) {
+  const group = new T.Group();
+  group.name = file.name;
+  group.add(await model(file, world.renderer));
+  if (transform) group.applyMatrix4(matrix(transform));
+  world.props.add(group);
+  world.propFiles.set(group, file);
+  return group;
+}
+
+function measureScan(world) {
+  const samples = [], opaque = [], count = world.visual.numSplats;
+  const limit = Math.min(count, 16384);
+  const surfaceLimit = Math.min(count, 65536);
+  const surface = new Float32Array(surfaceLimit * 3);
+  let selected = 0, next = 0;
+  let surfaceSelected = 0, nextSurface = 0, surfaceLength = 0;
+  world.visual.forEachSplat((index, center, _scales, _quat, opacity) => {
+    const sample = index === next;
+    if (sample) next = Math.floor(++selected * count / limit);
+    const surfaceSample = index === nextSurface;
+    if (surfaceSample) nextSurface = Math.floor(++surfaceSelected * count / surfaceLimit);
+    if (!Number.isFinite(center.x) || !Number.isFinite(center.y) || !Number.isFinite(center.z)) return;
+    world.localBounds.expandByPoint(center);
+    if (surfaceSample && opacity >= 0.45) {
+      center.toArray(surface, surfaceLength);
+      surfaceLength += 3;
+    }
+    if (sample) {
+      const xyz = center.toArray();
+      samples.push(xyz);
+      if (opacity >= 0.35) opaque.push(xyz);
+    }
+  });
+  if (world.localBounds.isEmpty()) throw new Error('文件中没有有效的三维坐标');
+  const usable = opaque.length >= 64 ? opaque : samples;
+  world.splatCount = count;
+  world.surfaceSamples = surfaceLength >= 300 ? surface.slice(0, surfaceLength) : new Float32Array(samples.flat());
+  const framing = scanFraming(usable);
+  world.coreBounds = usable.length ? framing.box : world.localBounds.clone();
+  world.enclosed = framing.enclosed;
+  world.panorama = framing.panorama;
+  world.previewUp = framing.upSign;
+}
+
+function releaseLodSource(visual) {
+  const packed = visual.packedSplats, lodSplats = packed?.lodSplats;
+  if (!packed?.packedArray || !lodSplats?.packedArray ||
+      packed.packedArray.buffer === lodSplats.packedArray.buffer) return;
+
+  // Spark 2.2 keeps LOD in an independent PackedSplats. Detach it before
+  // disposing the source, then restore the same wrapper with only its LOD.
+  const splatEncoding = packed.splatEncoding;
+  packed.lodSplats = undefined;
+  packed.dispose();
+  packed.reinitialize({ lod: true, nonLod: false, lodSplats, splatEncoding });
+}
+
+// Earlier v1 exports stored every automatic wall box in one triangle soup.
+// Those boxes used 36 consecutive vertices each. Match the recorded box count
+// so hand-authored walls and ordinary glTF meshes keep their original topology.
+function importedColliders(object, stats) {
+  const { geometry, userData } = object;
+  const position = geometry.getAttribute('position');
+  if (userData.role !== 'wall' || !userData.autoGenerated || userData.manual ||
+      geometry.index || !(stats?.wallBoxes > 1) || position?.count !== stats.wallBoxes * 36)
+    return [collisionMesh(geometry.clone(), userData.role === 'floor' ? 'floor' : 'wall')];
+  const walls = [];
+  let splitAt = 0;
+  for (let i = 0; i < stats.wallBoxes; i++) {
+    const box = new T.BufferGeometry();
+    const vertices = new Float32Array(108);
+    const vertex = new T.Vector3();
+    for (let j = 0; j < 36; j++) vertex.fromBufferAttribute(position, i * 36 + j).toArray(vertices, j * 3);
+    box.setAttribute('position', new T.BufferAttribute(vertices, 3));
+    box.computeVertexNormals();
+    walls.push(collisionMesh(box, 'wall'));
+  }
+  const counts = Array.isArray(stats.wallBoxesByLayer) ? stats.wallBoxesByLayer : [];
+  for (const [layer, count] of counts.entries()) {
+    if (!Number.isSafeInteger(count) || count < 0) break;
+    for (let i = splitAt; i < Math.min(splitAt + count, walls.length); i++) walls[i].userData.wallLayer = layer;
+    splitAt += count;
+  }
+  return walls;
+}
+
+// Decode into a detached world. The caller installs it only after every asset is ready.
+export async function loadWorld(input, renderer, options = {}) {
+  const source = await readWorldSource(input);
+  const { background, collider } = source;
+  const world = {
+    name: background.name,
+    background,
+    renderer,
+    bundled: !!collider,
+    root: new T.Group(),
+    colliders: new T.Group(),
+    props: new T.Group(),
+    propFiles: new Map(),
+    localBounds: new T.Box3(),
+    transform: new T.Group(),
+    spawn: source.spawn,
+    manifest: source.manifest,
+    safeBounds: source.manifest?.safeBounds ?? null,
+    autoColliderStats: source.manifest?.colliderStats,
+  };
+  try {
+    const fileBytes = new Uint8Array(await background.arrayBuffer());
+    if (/\.ply$/i.test(background.name)) checkSplatPly(fileBytes);
+    if (/\.splat$/i.test(background.name)) checkSplatRaw(fileBytes);
+    if (/\.spz$/i.test(background.name)) checkSpz(fileBytes);
+    const { SplatMesh } = await import('@sparkjsdev/spark');
+    const compressed = /\.(spz|ksplat|sog)$/i.test(background.name);
+    const lod = typeof options.lod === 'boolean' ? options.lod : background.size > (compressed ? 10 : 20) * 1024 * 1024;
+    world.visual = new SplatMesh({
+      fileBytes,
+      fileName: background.name,
+      lod,
+      nonLod: lod,
+      raycastable: true,
+    });
+    world.root.add(world.visual);
+    await world.visual.initialized;
+    measureScan(world);
+    if (lod) releaseLodSource(world.visual);
+    if (collider) {
+      const asset = await model(collider, renderer);
+      try {
+        asset.updateMatrixWorld(true);
+        asset.traverse((o) => {
+          if (!o.isMesh || o.userData.propCollision) return;
+          for (const mesh of importedColliders(o, world.autoColliderStats)) {
+            mesh.name = o.name;
+            mesh.applyMatrix4(o.matrixWorld);
+            if (o.userData.safeZoneWall === true) mesh.userData.safeZoneWall = true;
+            if (Number.isInteger(o.userData.wallLayer)) mesh.userData.wallLayer = o.userData.wallLayer;
+            mesh.userData.manual = o.userData.manual === true;
+            mesh.userData.autoGenerated = o.userData.autoGenerated === true;
+            world.colliders.add(mesh);
+          }
+        });
+      } finally {
+        disposeModelAssets(asset);
+      }
+      world.transform.applyMatrix4(matrix(source.matrix));
+      for (const p of source.props) await addProp(world, p.file, p.matrix);
+    }
+    return world;
+  } catch (err) {
+    disposeWorld(world);
+    throw err;
+  }
+}
+
+export function disposeWorld(world) {
+  world.visual?.dispose();
+  disposeModelAssets([world.colliders, world.props]);
+}
+
+async function exportWorldData(world, { bakeSpz = false } = {}) {
+  world.transform.updateMatrix();
+  const sourceToWorld = world.transform.matrix.clone();
+  const exportedMatrix = (local) => bakeSpz ? sourceToWorld.clone().multiply(local) : local;
+  const background = bakeSpz ? await (await import('./scene-bake.js')).bakeSceneSpz(world, sourceToWorld) : world.background;
+  const props = [];
+  const shell = new T.Group();
+  const material = new T.MeshBasicMaterial();
+  function copy(mesh, transform, propCollision) {
+    const node = new T.Mesh(mesh.geometry, material);
+    node.name = mesh.name;
+    node.userData = { role: mesh.userData.role || 'wall', manual: !!mesh.userData.manual, propCollision };
+    if (Number.isInteger(mesh.userData.wallLayer)) node.userData.wallLayer = mesh.userData.wallLayer;
+    if (mesh.userData.safeZoneWall === true) node.userData.safeZoneWall = true;
+    if (mesh.userData.autoGenerated === true) node.userData.autoGenerated = true;
+    node.applyMatrix4(exportedMatrix(transform));
+    shell.add(node);
+  }
+  for (const node of world.colliders.children) {
+    node.updateMatrix();
+    copy(node, node.matrix, false);
+  }
+  for (const [obj, file] of world.propFiles) {
+    obj.updateMatrix();
+    props.push({ file, matrix: exportedMatrix(obj.matrix).toArray() });
+    world.props.updateWorldMatrix(true, true);
+    const inverse = world.props.matrixWorld.clone().invert();
+    obj.traverse((n) => {
+      if (n.isMesh) copy(n, inverse.clone().multiply(n.matrixWorld), true);
+    });
+  }
+  try {
+    const collider = await binaryScene(shell);
+    return {
+      background, collider, matrix: (bakeSpz ? new T.Matrix4() : sourceToWorld).toArray(), props,
+      spawn: world.spawn, colliderStats: world.autoColliderStats, safeBounds: world.safeBounds,
+    };
+  } finally {
+    material.dispose();
+  }
+}
+
+export async function exportWorld(world, options) {
+  return writeWorldBundle(await exportWorldData(world, options));
+}
+
+export async function exportColliderAssets(world) {
+  return writeCollisionAssets(await exportWorldData(world));
+}

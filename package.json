@@ -1,0 +1,45 @@
+{
+  "name": "splatforge",
+  "version": "0.1.0",
+  "description": "Turn raw Gaussian splats into physics-ready scenes and objects.",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "splatforge": "./src/cli.mjs"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/loader.d.ts",
+      "default": "./src/loader.js"
+    }
+  },
+  "files": [
+    "src",
+    "skills/splatforge/SKILL.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.19.0",
+    "@sparkjsdev/spark": "2.2.0",
+    "three": "0.180.0",
+    "three-mesh-bvh": "0.9.4"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "playwright": "1.62.1",
+    "sharp": "0.34.5",
+    "typescript": "6.0.3",
+    "@types/three": "0.180.0"
+  },
+  "scripts": {
+    "dev": "node src/dev.mjs",
+    "build": "node src/dev.mjs --build",
+    "splatforge": "node src/cli.mjs",
+    "test": "node --test test/*.test.mjs",
+    "verify": "node scripts/verify.mjs"
+  }
+}
