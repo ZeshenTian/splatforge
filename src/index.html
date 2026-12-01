@@ -97,7 +97,7 @@
           <p class="rail-hint" data-en=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip" data-zh=".spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip">
             .spz / .ply / .splat / .ksplat / .sog / .world.zip / .object.zip
           </p>
-          <input hidden="" id="files" accept=".spz,.ply,.splat,.ksplat,.sog,.world.zip,.object.zip" type="file" />
+          <input hidden="" id="files" accept=".spz,.ply,.splat,.ksplat,.sog,.zip,.world.zip,.object.zip" type="file" />
         </div>
 
         <nav aria-label="世界导航" class="rail-nav" data-aria-en="World navigation" data-aria-zh="世界导航">
@@ -189,6 +189,20 @@
           </div>
 
           <div class="topbar-right">
+            <select
+              aria-label="画质"
+              class="quality-select"
+              data-aria-en="Render quality"
+              data-aria-zh="画质"
+              data-title-en="Render quality"
+              data-title-zh="画质"
+              id="qualityOverride"
+              title="画质"
+            >
+              <option value="auto" data-zh="画质：自动" data-en="Quality: Auto">画质：自动</option>
+              <option value="sharp" data-zh="画质：清晰 2×" data-en="Quality: Sharp 2×">画质：清晰 2×</option>
+              <option value="smooth" data-zh="画质：流畅 1×" data-en="Quality: Smooth 1×">画质：流畅 1×</option>
+            </select>
             <button
               aria-label="重置视角"
               class="icon-btn"
@@ -477,12 +491,6 @@
                     <span class="scene-only" data-zh="切换为单个物体" data-en="Switch to object mode">切换为单个物体</span>
                     <span class="object-only" data-zh="切换为漫游空间" data-en="Switch to scene mode">切换为漫游空间</span>
                   </button>
-                  <label for="qualityOverride" data-zh="画质" data-en="Render quality">画质</label>
-                  <select id="qualityOverride">
-                    <option value="auto" data-zh="自动" data-en="Automatic">自动</option>
-                    <option value="smooth" data-zh="锁定流畅 1×" data-en="Lock to smooth 1×">锁定流畅 1×</option>
-                    <option value="sharp" data-zh="锁定清晰 2×" data-en="Lock to sharp 2×">锁定清晰 2×</option>
-                  </select>
                 </div>
               </details>
             </div>

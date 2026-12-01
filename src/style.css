@@ -520,6 +520,29 @@ body.is-walking .icon-btn.rail-expand {
   color: var(--ui-nav-active-fg);
 }
 
+.quality-select {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-bg-subtle);
+  color: var(--ui-text-primary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.quality-select:hover {
+  background: var(--ui-bg-hover);
+}
+
+.quality-select:focus-visible {
+  outline: 2px solid var(--ui-accent-primary);
+  outline-offset: 2px;
+}
+
 .primary {
   display: inline-flex;
   align-items: center;
