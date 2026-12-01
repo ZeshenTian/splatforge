@@ -58,7 +58,7 @@ export async function addProp(world, file, transform) {
 function measureScan(world) {
   const samples = [], opaque = [], count = world.visual.numSplats;
   const limit = Math.min(count, 16384);
-  const surfaceLimit = Math.min(count, 65536);
+  const surfaceLimit = Math.min(count, 180000);
   const surface = new Float32Array(surfaceLimit * 3);
   let selected = 0, next = 0;
   let surfaceSelected = 0, nextSurface = 0, surfaceLength = 0;

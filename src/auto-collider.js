@@ -87,9 +87,9 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
   const spanX = Math.max(1, clip.max.x - clip.min.x);
   const spanZ = Math.max(1, clip.max.z - clip.min.z);
   const step = finite(cellSize) && cellSize > 0 ? cellSize :
-    T.MathUtils.clamp(Math.max(spanX, spanZ) / 60, 0.25, 0.45);
-  const cols = T.MathUtils.clamp(Math.ceil(spanX / step), 2, 72);
-  const rows = T.MathUtils.clamp(Math.ceil(spanZ / step), 2, 72);
+    T.MathUtils.clamp(Math.max(spanX, spanZ) / 76, 0.22, 0.42);
+  const cols = T.MathUtils.clamp(Math.ceil(spanX / step), 2, 104);
+  const rows = T.MathUtils.clamp(Math.ceil(spanZ / step), 2, 104);
   const { x: originX, z: originZ } = clip.min;
   Object.assign(stats, { cellSize: step, cols, rows });
   const bins = Array.from({ length: cols * rows }, () => []);
@@ -103,11 +103,21 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
     totalValidPoints++;
   }
 
+  function neighbors(index, diagonals, visit) {
+    const x = index % cols, z = Math.floor(index / cols);
+    for (let nz = Math.max(0, z - 1); nz <= Math.min(rows - 1, z + 1); nz++) {
+      for (let nx = Math.max(0, x - 1); nx <= Math.min(cols - 1, x + 1); nx++) {
+        if (diagonals || nx === x || nz === z) visit(nz * cols + nx);
+      }
+    }
+  }
+
   const layers = Array.from({ length: maxLayers }, () => new Float64Array(bins.length).fill(NaN));
   let validFloorCells = 0;
   for (const [index, heights] of bins.entries()) {
-    if (heights.length < 2) continue;
+    if (!heights.length) continue;
     heights.sort((a, b) => a - b);
+    if (heights.length < 2) continue;
     for (let start = 0, layer = 0; start < heights.length && layer < maxLayers;) {
       let end = start + 1;
       while (end < heights.length && heights[end] - heights[end - 1] < layerGap) end++;
@@ -121,15 +131,67 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
     }
   }
 
-  function neighbors(index, diagonals, visit) {
-    const x = index % cols, z = Math.floor(index / cols);
-    for (let nz = Math.max(0, z - 1); nz <= Math.min(rows - 1, z + 1); nz++) {
-      for (let nx = Math.max(0, x - 1); nx <= Math.min(cols - 1, x + 1); nx++) {
-        if (diagonals || nx === x || nz === z) visit(nz * cols + nx);
+  // Promote sparse 1-point ground cells when surrounded by at least 3 consistent floor neighbors.
+  const sparsePromotions = [];
+  for (const [index, heights] of bins.entries()) {
+    if (finite(layers[0][index]) || !heights.length) continue;
+    const low = heights[0];
+    let support = 0;
+    neighbors(index, true, (j) => {
+      if (j !== index && finite(layers[0][j]) && Math.abs(layers[0][j] - low) <= 0.45) support++;
+    });
+    if (support >= 3) sparsePromotions.push([index, low]);
+  }
+  for (const [index, low] of sparsePromotions) {
+    layers[0][index] = low;
+    validFloorCells++;
+  }
+
+  const oppositePairs = [
+    [-1, 0, 1, 0],
+    [0, -1, 0, 1],
+    [-1, -1, 1, 1],
+    [1, -1, -1, 1],
+  ];
+  function fillInteriorHoles(grid, rounds = 2) {
+    for (let round = 0; round < rounds; round++) {
+      const fills = [];
+      for (let z = 1; z < rows - 1; z++) {
+        for (let x = 1; x < cols - 1; x++) {
+          const index = z * cols + x;
+          if (finite(grid[index])) continue;
+          const values = [];
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) {
+              if (!dx && !dz) continue;
+              const v = grid[(z + dz) * cols + (x + dx)];
+              if (finite(v)) values.push(v);
+            }
+          }
+          if (values.length < 4) continue;
+          let spanned = false;
+          for (const [ax, az, bx, bz] of oppositePairs) {
+            if (finite(grid[(z + az) * cols + (x + ax)]) && finite(grid[(z + bz) * cols + (x + bx)])) {
+              spanned = true;
+              break;
+            }
+          }
+          if (!spanned) continue;
+          let minY = Infinity, maxY = -Infinity;
+          for (const v of values) {
+            if (v < minY) minY = v;
+            if (v > maxY) maxY = v;
+          }
+          if (maxY - minY > 0.55) continue;
+          fills.push([index, median(values)]);
+        }
       }
+      if (!fills.length) break;
+      for (const [index, y] of fills) grid[index] = y;
     }
   }
-  const smoothLayers = layers.map((grid) => {
+
+  const smoothLayers = layers.map((grid, layerIndex) => {
     const clean = new Float64Array(grid.length).fill(NaN);
     const smooth = clean.slice();
     for (const [index, height] of grid.entries()) {
@@ -144,6 +206,8 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
       neighbors(index, true, (i) => { if (Math.abs(clean[i] - y) <= 0.45) heights.push(clean[i]); });
       smooth[index] = median(heights);
     }
+    // Close sparse interior holes on ground/floor surfaces without expanding outward past cliff edges.
+    if (layerIndex === 0) fillInteriorHoles(smooth, 2);
     return smooth;
   });
 
@@ -166,6 +230,7 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
   }
 
   const maxRampRise = Math.min(step * 0.98, 0.48);
+  const floorMaxRise = Math.max(0.48, step * 1.25);
   const ramps = stairSurfaces(bins, smoothLayers, neighbors, maxRampRise).filter(({ grid }) => {
     const triangles = appendFloor(grid, maxRampRise, true);
     stats.rampTris += triangles;
@@ -180,40 +245,59 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
     }
   }
   for (const grid of smoothLayers) {
-    if (appendFloor(grid, 0.48) > 0) stats.floorLayers++;
+    if (appendFloor(grid, floorMaxRise) > 0) stats.floorLayers++;
   }
   stats.floorTris = floorPositions.length / 9;
 
   const threshold = Math.max(3, Math.ceil(totalValidPoints / Math.max(1, validFloorCells) * 0.35));
   const wallPositions = [];
+  const wallInset = Math.min(0.04, step * 0.12);
   for (const [layer, floor] of layers.entries()) {
     if (!smoothLayers[layer].some(finite)) break;
     const transition = ramps.filter((ramp) => ramp.layer === layer);
     const arriving = ramps.filter((ramp) => ramp.layer + 1 === layer);
+    const topOffsets = new Float64Array(bins.length).fill(NaN);
     const blocked = bins.map((heights, i) => {
       // A tread removed from the upper floor cannot anchor an upper wall.
       // Otherwise points from the landing above it appear to be wall points.
       if (!finite(smoothLayers[layer][i]) && arriving.some(({ grid }) => finite(grid[i]))) return false;
       const base = floor[i];
-      let count = 0, first = Infinity, last = -Infinity, bands = 0;
+      if (!finite(base)) return false;
+      let count = 0, first = Infinity, last = -Infinity, top = -Infinity, bands = 0;
       for (const y of heights) {
         const h = y - base;
-        if (!(h >= .12 && h <= 1.85) ||
+        if (h < .12 || h > 2.2 ||
             transition.some(({ grid }) => Math.abs(y - grid[i]) <= maxRampRise * .75)) continue;
-        if (h >= .4) count++;
-        first = Math.min(first, h);
-        last = Math.max(last, h);
-        bands |= 1 << Math.floor((h - .12) / .25);
+        if (h <= 1.85) {
+          if (h >= .4) count++;
+          first = Math.min(first, h);
+          last = Math.max(last, h);
+          bands |= 1 << Math.floor((h - .12) / .25);
+        }
+        // Only grow continuous obstacle height; ignore disconnected overhead lamps/ceilings across a > 0.45m air gap.
+        if (!finite(top) || h - top <= 0.45) top = h;
       }
       // A flat shelf, threshold or floating ring can survive a density test.
       // Require a substantial height span and support in adjacent height bands.
-      return count >= threshold && last - first >= .34 && (bands & (bands >> 1)) !== 0;
+      const isWall = count >= threshold && last - first >= .34 && (bands & (bands >> 1)) !== 0;
+      if (isWall && finite(top)) topOffsets[i] = top;
+      return isWall;
     });
     const remaining = blocked.map((hit, i) => {
       let supported = false;
       if (hit) neighbors(i, false, (j) => { if (i !== j && blocked[j]) supported = true; });
       return supported;
     });
+    const solidMask = remaining.slice();
+    const hasBlockedRange = (x0, x1, z0, z1) => {
+      for (let nz = z0; nz < z1; nz++) {
+        if (nz < 0 || nz >= rows) continue;
+        for (let nx = x0; nx < x1; nx++) {
+          if (nx >= 0 && nx < cols && solidMask[nz * cols + nx]) return true;
+        }
+      }
+      return false;
+    };
     let boxes = 0;
     for (let z = 0; z < rows; z++) {
       for (let x = 0; x < cols; x++) {
@@ -226,17 +310,44 @@ export function buildAutoColliders(worldPoints, { coreBox, cellSize, separateWal
           if (offset !== width) break;
         }
         const heights = [];
+        const tops = [];
         for (let nz = z; nz < z + depth; nz++) {
           for (let nx = x; nx < x + width; nx++) {
             const i = nz * cols + nx;
             remaining[i] = false;
             if (finite(floor[i])) heights.push(floor[i]);
+            if (finite(topOffsets[i])) tops.push(topOffsets[i]);
           }
         }
         const base = heights.length ? median(heights) : 0;
-        const cx = originX + (x + width / 2) * step, cz = originZ + (z + depth / 2) * step;
-        const dimensions = [width * step, 2.2, depth * step];
-        const center = [cx, base + 1.1, cz];
+        let topOffset = 2.05;
+        if (tops.length) {
+          tops.sort((a, b) => a - b);
+          topOffset = tops[Math.floor((tops.length - 1) * 0.75)];
+        }
+        const boxHeight = T.MathUtils.clamp(topOffset + 0.15, 0.75, 2.2);
+        // Inset only free exterior faces of multi-cell obstacles so single-cell walls never miss a cell-edge plane.
+        const rawW = width * step, rawD = depth * step;
+        let insetL = rawW > step * 1.1 && !hasBlockedRange(x - 1, x, z, z + depth) ? wallInset : 0;
+        let insetR = rawW > step * 1.1 && !hasBlockedRange(x + width, x + width + 1, z, z + depth) ? wallInset : 0;
+        let insetF = rawD > step * 1.1 && !hasBlockedRange(x, x + width, z - 1, z) ? wallInset : 0;
+        let insetB = rawD > step * 1.1 && !hasBlockedRange(x, x + width, z + depth, z + depth + 1) ? wallInset : 0;
+        const maxTrimX = Math.max(0, rawW - 0.16);
+        if (insetL + insetR > maxTrimX) {
+          const scale = (insetL + insetR) > 0 ? maxTrimX / (insetL + insetR) : 0;
+          insetL *= scale; insetR *= scale;
+        }
+        const maxTrimZ = Math.max(0, rawD - 0.16);
+        if (insetF + insetB > maxTrimZ) {
+          const scale = (insetF + insetB) > 0 ? maxTrimZ / (insetF + insetB) : 0;
+          insetF *= scale; insetB *= scale;
+        }
+        const boxW = rawW - insetL - insetR;
+        const boxD = rawD - insetF - insetB;
+        const cx = originX + (x + width / 2) * step + (insetL - insetR) / 2;
+        const cz = originZ + (z + depth / 2) * step + (insetF - insetB) / 2;
+        const dimensions = [boxW, boxHeight, boxD];
+        const center = [cx, base + boxHeight / 2, cz];
         wallBoxes.push({ center, dimensions, layer });
         if (!separateWalls) {
           const box = new T.BoxGeometry(...dimensions);

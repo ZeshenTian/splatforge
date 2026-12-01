@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Box3, BoxGeometry, DoubleSide, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
+import { Box3, BoxGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
 import { buildAutoColliders } from '../src/auto-collider.js';
 import { chooseSceneEntryView, estimateGroundPlane, estimateSceneUp } from '../src/scene-leveling.js';
+import { extractCollisionMeshes } from '../src/shared/mesh-world.js';
+import { initPhysics, WalkingWorld } from '../src/shared/walk-physics.js';
 
 function surveyedSurface(height, extras=[]) {
   const coordinates=[];
@@ -164,5 +166,69 @@ test('scene baking rotates directional RGB with geometry for both packed and nat
     }
   } finally {
     packed.dispose();
+  }
+});
+
+test('sparse 24x26m 10-degree hillside builds a hole-free walkable road and keeps low obstacles at true height', async () => {
+  const slope = Math.tan((10 * Math.PI) / 180);
+  const points = [];
+  // 24m x 26m 10-degree sloped road with sparse single-point patches and small interior voids.
+  for (let ix = -60; ix <= 60; ix++) {
+    for (let iz = -65; iz <= 65; iz++) {
+      const x = ix * 0.2;
+      const z = iz * 0.2;
+      // Leave intentional sparse holes in the middle of the road (up to ~0.7m wide).
+      const inHole1 = Math.abs(x - 0.5) < 0.35 && Math.abs(z - 1.5) < 0.35;
+      const inHole2 = Math.abs(x + 1.2) < 0.32 && Math.abs(z + 3.0) < 0.32;
+      if (inHole1 || inHole2) continue;
+      // Make a sparse strip with half the samples so cells only get 1 point.
+      if (Math.abs(x - 0.0) < 1.2 && Math.abs(z + 6.0) < 1.2 && (ix + iz) % 2 !== 0) continue;
+      points.push(x, -z * slope, z);
+    }
+  }
+  // Place a 0.85m-tall low obstacle (desk / hood height) on the left side of the road.
+  for (let x = -7.0; x <= -5.0; x += 0.1) {
+    for (let z = -2.0; z <= 0.0; z += 0.1) {
+      const base = -z * slope;
+      for (let h = 0.15; h <= 0.85; h += 0.08) points.push(x, base + h, z);
+    }
+  }
+  const generated = buildAutoColliders(Float32Array.from(points), { separateWalls: true });
+  assert.ok(generated.floorGeometry, 'expected generated floor');
+  assert.ok(generated.stats.cols > 70 && generated.stats.rows > 70, JSON.stringify(generated.stats));
+  assert.ok(generated.wallBoxes.length >= 1, 'expected low obstacle wall box');
+  for (const box of generated.wallBoxes) {
+    // Low 0.85m obstacle must NOT be stretched into a 2.2m full-height wall.
+    assert.ok(box.dimensions[1] <= 1.35, `expected low box height <= 1.35m, got ${box.dimensions[1]}`);
+  }
+  const group = new Group();
+  const floorMesh = new Mesh(generated.floorGeometry);
+  floorMesh.userData.role = 'floor';
+  group.add(floorMesh);
+  for (const { center, dimensions } of generated.wallBoxes) {
+    const wall = new Mesh(new BoxGeometry(...dimensions).translate(...center));
+    wall.userData.role = 'wall';
+    group.add(wall);
+  }
+  group.updateMatrixWorld(true);
+  await initPhysics();
+  const physics = new WalkingWorld(extractCollisionMeshes(group));
+  try {
+    // Verify the intentional interior holes were filled with continuous walkable road.
+    assert.notEqual(physics.floorAt(0.5, 1.5, -1.5 * slope + 1.0, 2.5), null);
+    assert.notEqual(physics.floorAt(-1.2, -3.0, 3.0 * slope + 1.0, 2.5), null);
+    assert.notEqual(physics.floorAt(0.0, -6.0, 6.0 * slope + 1.0, 2.5), null);
+    // Verify exterior void beyond road edge is NOT filled.
+    assert.equal(physics.floorAt(13.5, 0, 2.0, 6.0), null);
+    // Walk continuously 10m along the center of the sloped road with zero resets.
+    const startZ = 6.0;
+    physics.spawn({ x: 0, y: -startZ * slope, z: startZ });
+    for (let i = 0; i < 420; i++) physics.step({ forward: 1, yaw: 0 });
+    const end = physics.position();
+    assert.ok(startZ - end.z > 8.0, `expected > 8m walk along hillside, got ${startZ - end.z}`);
+    assert.equal(physics.resets, 0);
+  } finally {
+    physics.dispose();
+    for (const mesh of group.children) mesh.geometry.dispose();
   }
 });
