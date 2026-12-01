@@ -33,7 +33,7 @@ export function extractCollisionMeshes(root, excludeNames = []) {
     const indices = object.geometry.index
       ? new Uint32Array(object.geometry.index.array)
       : Uint32Array.from({ length: positions.count }, (_, i) => i);
-    meshes.push({ vertices, indices });
+    meshes.push({ vertices, indices, role: object.userData?.role ?? null });
   });
   return meshes;
 }

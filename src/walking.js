@@ -109,6 +109,42 @@ export async function createWalkingPhysics(world) {
   return buildWalkingPhysics(world);
 }
 
+export function chooseOpenSpawnYaw(physics, feet, world) {
+  if (Number.isFinite(world?.manifest?.spawnYaw)) return world.manifest.spawnYaw;
+  const maxDist = 8;
+  const b = world?.safeBounds || physics.bounds;
+  let toCenter = null;
+  if (b && [b.minX, b.maxX, b.minZ, b.maxZ].every(Number.isFinite)) {
+    const cx = (b.minX + b.maxX) / 2 - feet.x;
+    const cz = (b.minZ + b.maxZ) / 2 - feet.z;
+    const len = Math.hypot(cx, cz);
+    if (len > 0.25) toCenter = { x: cx / len, z: cz / len };
+  }
+  let bestYaw = 0;
+  let bestScore = -Infinity;
+  for (let i = 0; i < 12; i++) {
+    const yaw = (i * Math.PI) / 6;
+    const dir = { x: -Math.sin(yaw), y: 0, z: -Math.cos(yaw) };
+    let clearance = maxDist;
+    for (const heightOffset of [1.2, 0.7]) {
+      const ray = new RAPIER.Ray({ x: feet.x, y: feet.y + heightOffset, z: feet.z }, dir);
+      const hit = physics.world.castRay(ray, maxDist, true, undefined, undefined, physics.collider);
+      if (hit) clearance = Math.min(clearance, hit.timeOfImpact);
+    }
+    const centerBonus = clearance >= 2.5 && toCenter
+      ? Math.max(0, dir.x * toCenter.x + dir.z * toCenter.z) * 1.2
+      : 0;
+    const probeDist = Math.min(1.2, Math.max(0.4, clearance * 0.5));
+    const hasFloorAhead = physics.floorAt(feet.x + dir.x * probeDist, feet.z + dir.z * probeDist, feet.y + 0.8, 2.0) !== null;
+    const score = clearance + centerBonus + (hasFloorAhead ? 0 : -4);
+    if (score > bestScore) {
+      bestScore = score;
+      bestYaw = yaw;
+    }
+  }
+  return bestYaw;
+}
+
 // Keyboard and click-to-walk drive the same Rapier character.
 export async function createPlayerController({ world, scene, camera, canvas, notice }) {
   let physics = await createWalkingPhysics(world);
@@ -117,9 +153,8 @@ export async function createPlayerController({ world, scene, camera, canvas, not
   const keys = new Set(),
     controller = new AbortController(),
     opts = { signal: controller.signal };
-  const entry = world.entryView;
   const feet = physics.position();
-  const yaw = entry ? Math.atan2(feet.x - entry.target.x, feet.z - entry.target.z) : 0;
+  const yaw = chooseOpenSpawnYaw(physics, feet, world);
   const look = new LookMotion(yaw, -0.03),
     drag = new LookDrag(),
     smooth = new WalkingCamera(),
@@ -234,7 +269,7 @@ export async function createPlayerController({ world, scene, camera, canvas, not
         return;
       }
       route =
-        planResidentRoute(physics, physics.position(), hit.point, { ...PLAYER, supportRadius: 0.24 }) || [];
+        planResidentRoute(physics, physics.position(), hit.point, { ...PLAYER, supportRadius: 0.18 }) || [];
       if (route.length) orbiting = false;
       if (!route.length) notice('目标过远或被阻挡，请选择附近地面', 'warn');
     },

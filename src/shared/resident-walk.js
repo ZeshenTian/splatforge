@@ -1,8 +1,8 @@
 // Character routes use the same collision world as the player and editor.
 // All route points are feet positions; the observation target may be above them.
-const grid = .46;
-const supportStep = .23;
-const maxRange = 18;
+const grid = .28;
+const supportStep = .18;
+const maxRange = 32;
 const offsets = [[1,0], [-1,0], [0,1], [0,-1], [1,1], [1,-1], [-1,1], [-1,-1]];
 const horizontal = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const finitePoint = p => p && ['x', 'y', 'z'].every(axis => Number.isFinite(p[axis]));
@@ -25,17 +25,17 @@ export function residentSegmentBlocked(physics, a, b, body, people) {
 function groundSegment(physics, a, end, body, people) {
   const length = horizontal(a, end);
   const count = Math.max(1, Math.ceil(length / supportStep));
-  const side = Math.min(.19, body.supportRadius) / (length || 1);
+  const side = Math.min(.14, body.supportRadius) / (length || 1);
   const sideX = (end.z - a.z) * side, sideZ = (a.x - end.x) * side;
   const points = [];
   let from = a;
   for (let i = 1; i <= count; i++) {
     const x = a.x + (end.x - a.x) * i / count, z = a.z + (end.z - a.z) * i / count;
-    const y = physics.floorAt(x, z, from.y + .22, .45);
-    if (y == null || Math.abs(y - from.y) > .18) return null;
+    const y = physics.floorAt(x, z, from.y + .28, .58);
+    if (y == null || Math.abs(y - from.y) > .24) return null;
     for (const sign of [-1, 1]) {
-      const foot = physics.floorAt(x + sign * sideX, z + sign * sideZ, y + .22, .45);
-      if (foot == null || Math.abs(foot - y) > .18) return null;
+      const foot = physics.floorAt(x + sign * sideX, z + sign * sideZ, y + .28, .58);
+      if (foot == null || Math.abs(foot - y) > .24) return null;
     }
     const to = { x, y, z };
     if (residentSegmentBlocked(physics, from, to, body, people)) return null;
@@ -50,18 +50,18 @@ function groundSegment(physics, a, end, body, people) {
 export function planResidentRoute(physics, start, goal, body, people = [], walkGrid) {
   if (walkGrid) return walkGrid.route(start, goal).points;
   if (!physics?.floorAt || !finitePoint(start) || !finitePoint(goal) || horizontal(start, goal) > maxRange) return null;
-  const goalY = physics.floorAt(goal.x, goal.z, goal.y + .25, .50);
-  if (goalY == null || Math.abs(goalY - goal.y) > .22) return null;
+  const goalY = physics.floorAt(goal.x, goal.z, goal.y + .30, .60);
+  if (goalY == null || Math.abs(goalY - goal.y) > .24) return null;
   function finish(from) {
     const segment = groundSegment(physics, from, goal, body, people);
-    return segment && Math.abs(segment.at(-1).y - goalY) < .19 ? segment : null;
+    return segment && Math.abs(segment.at(-1).y - goalY) < .24 ? segment : null;
   }
   const direct = finish(start);
   if (direct) return direct;
 
   const first = { x: 0, z: 0, pos: start, cost: 0, estimate: horizontal(start, goal) };
   const open = [first], costs = new Map([['0,0,0', 0]]);
-  for (let expanded = 0; open.length && expanded < 520; expanded++) {
+  for (let expanded = 0; open.length && expanded < 1400; expanded++) {
     let best = 0;
     for (let i = 1; i < open.length; i++) if (open[i].estimate < open[best].estimate) best = i;
     const node = open[best]; open[best] = open.at(-1); open.pop();
@@ -78,7 +78,7 @@ export function planResidentRoute(physics, start, goal, body, people = [], walkG
       const x = node.x + dx, z = node.z + dz;
       const point = { x: start.x + x * grid, z: start.z + z * grid };
       const cost = node.cost + Math.hypot(dx, dz) * grid;
-      if (cost + horizontal(point, goal) > first.estimate + 8) continue;
+      if (cost + horizontal(point, goal) > first.estimate + 12) continue;
       const leg = groundSegment(physics, node.pos, point, body, people);
       if (!leg) continue;
       const pos = leg.at(-1), key = [x, z, Math.round((pos.y - start.y) / .35)].join(',');

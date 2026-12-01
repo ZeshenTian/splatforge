@@ -1,6 +1,6 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 
-export const PLAYER = Object.freeze({ radius: .25, height: 1.72, eyeHeight: 1.6, stepHeight: .28, speed: 1.65, runSpeed: 2.8 });
+export const PLAYER = Object.freeze({ radius: .19, height: 1.72, eyeHeight: 1.6, stepHeight: .28, speed: 1.65, runSpeed: 2.8 });
 export const FIXED_STEP = 1 / 60;
 const halfSegment = PLAYER.height / 2 - PLAYER.radius;
 const rotation = { x: 0, y: 0, z: 0, w: 1 };
@@ -19,18 +19,20 @@ export class WalkingWorld {
     this.world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
     this.world.timestep = FIXED_STEP;
     this.placedObjectColliders = new Set();
+    this.floorColliders = new Set();
     this.bounds = { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity, minZ: Infinity, maxZ: -Infinity };
-    for (const { vertices, indices } of meshes) {
-      this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES));
+    for (const { vertices, indices, role } of meshes) {
+      const collider = this.world.createCollider(RAPIER.ColliderDesc.trimesh(vertices, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES));
+      if (role === 'floor') this.floorColliders.add(collider.handle);
       this.extendBounds(vertices);
     }
     if (!Number.isFinite(this.bounds.minY)) throw new Error('碰撞模型为空，无法创建步行角色');
     this.world.step();
-    this.controller = this.world.createCharacterController(.025);
+    this.controller = this.world.createCharacterController(.02);
     this.controller.setSlideEnabled(true);
     this.controller.setMaxSlopeClimbAngle(Math.PI / 4);
     this.controller.setMinSlopeSlideAngle(Math.PI / 3);
-    this.controller.enableAutostep(PLAYER.stepHeight, .25, false);
+    this.controller.enableAutostep(PLAYER.stepHeight, .20, false);
     this.controller.enableSnapToGround(.35);
     this.horizontalVelocity = { x: 0, z: 0 };
     this.verticalVelocity = 0;
@@ -140,7 +142,9 @@ export class WalkingWorld {
 
   floorAt(x, z, fromY = 1.4, distance = 8) {
     const ray = new RAPIER.Ray({ x, y: fromY, z }, { x: 0, y: -1, z: 0 });
-    const hit = this.world.castRayAndGetNormal(ray, distance, true, undefined, undefined, this.collider);
+    // Restrict ground queries to explicit floor colliders when present so low furniture is never mistaken for floor.
+    const filter = this.floorColliders.size ? c => this.floorColliders.has(c.handle) : undefined;
+    const hit = this.world.castRayAndGetNormal(ray, distance, true, undefined, undefined, this.collider, undefined, filter);
     if (!hit || hit.normal.y < .65) return null;
     return fromY - hit.timeOfImpact;
   }
@@ -153,9 +157,9 @@ export class WalkingWorld {
     }, undefined, undefined, this.collider);
     if (blocked) return false;
     // Reject narrow railings, steep steps and unsupported spawn locations.
-    for (const [dx, dz] of [[.42, 0], [-.42, 0], [0, .42], [0, -.42]]) {
-      const floor = this.floorAt(x + dx, z + dz, y + .35, .65);
-      if (floor === null || Math.abs(floor - y) > .2) return false;
+    for (const [dx, dz] of [[.22, 0], [-.22, 0], [0, .22], [0, -.22]]) {
+      const floor = this.floorAt(x + dx, z + dz, y + .35, .70);
+      if (floor === null || Math.abs(floor - y) > .22) return false;
     }
     return true;
   }
@@ -211,14 +215,14 @@ export class WalkingWorld {
 
   supportsMovement(feet, supportHeight, dx, dz) {
     const x = feet.x + dx, z = feet.z + dz;
-    const isFloor = floor => floor !== null && floor >= supportHeight - .55;
-    if (isFloor(this.floorAt(x, z, supportHeight + .32, 1.2))) return true;
+    const isFloor = floor => floor !== null && floor >= supportHeight - .60;
+    if (isFloor(this.floorAt(x, z, supportHeight + .35, 1.2))) return true;
     // The capsule can be supported beside its center on rough mesh edges.
     // Require two nearby, similarly high foot contacts before allowing movement.
-    const samples = [], radius = .18;
+    const samples = [], radius = .15;
     for (let i = 0; i < 16; i++) {
       const angle = i * Math.PI / 8, nx = Math.cos(angle), nz = Math.sin(angle);
-      const floor = this.floorAt(x + nx * radius, z + nz * radius, supportHeight + .32, 1.2);
+      const floor = this.floorAt(x + nx * radius, z + nz * radius, supportHeight + .35, 1.2);
       if (isFloor(floor)) samples.push({ floor, nx, nz, index: i });
     }
     if (!samples.some((sample, i) => samples.slice(i + 1).some(other => Math.abs(other.floor - sample.floor) <= .15))) return false;

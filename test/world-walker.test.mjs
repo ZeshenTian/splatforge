@@ -9,6 +9,7 @@ import { loadWorld } from '../src/world.js';
 import { extractCollisionMeshes } from '../src/shared/mesh-world.js';
 import { initPhysics, WalkingWorld, PLAYER } from '../src/shared/walk-physics.js';
 import { planResidentRoute } from '../src/shared/resident-walk.js';
+import { chooseOpenSpawnYaw } from '../src/walking.js';
 import { gzipSync } from 'node:zlib';
 import { buildAutoColliders } from '../src/auto-collider.js';
 
@@ -356,6 +357,107 @@ test('a grounded walking route reaches the other side by rounding a solid partit
     const p = physics.position();
     assert.ok(Math.hypot(p.x - goal.x, p.z - goal.z) < 0.12);
     assert.ok(Math.abs(p.y) < 0.08);
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('role-filtered floor ignores low desks and allows walking and routing through a 0.60m aisle', async () => {
+  await initPhysics();
+  const room = new T.Group();
+  const floor = boxBoundary(8, 0.2, 8, 'floor');
+  floor.position.y = -0.1;
+  // Two rows of 0.78m-tall desks leaving a 0.60m aisle centered on x = 0 (from x = -0.30 to x = +0.30).
+  const leftDesk = boxBoundary(1.2, 0.78, 3.0, 'wall');
+  leftDesk.position.set(-0.90, 0.39, 0);
+  const rightDesk = boxBoundary(1.2, 0.78, 3.0, 'wall');
+  rightDesk.position.set(0.90, 0.39, 0);
+  room.add(floor, leftDesk, rightDesk);
+  room.updateMatrixWorld(true);
+  const extracted = extractCollisionMeshes(room);
+  assert.deepEqual(extracted.map((m) => m.role), ['floor', 'wall', 'wall']);
+  const physics = new WalkingWorld(extracted);
+  try {
+    // Desk tops must never be mistaken for walkable floor.
+    assert.ok(Math.abs(physics.floorAt(-0.9, 0, 1.4, 4)) < 1e-3);
+    assert.ok(Math.abs(physics.floorAt(0.9, 0, 1.4, 4)) < 1e-3);
+    // Standing inside the 0.60m aisle is valid, while standing inside a desk is blocked.
+    assert.equal(physics.canStand(0, 0, 0), true);
+    assert.equal(physics.canStand(-0.9, 0, 0), false);
+    const start = physics.spawn({ x: 0, y: 0, z: 2.2 });
+    const goal = { x: 0, y: 0, z: -2.2 };
+    const route = planResidentRoute(physics, start, goal, { ...PLAYER, supportRadius: 0.18 });
+    assert.ok(route && route.length > 0);
+    // Walking straight through the 0.60m aisle succeeds without resets.
+    for (let i = 0; i < 200; i++) physics.step({ forward: 1, yaw: 0 });
+    assert.ok(physics.position().z < -1.8, JSON.stringify(physics.position()));
+    assert.equal(physics.resets, 0);
+    // Walking directly into the left desk stops cleanly outside the desk footprint.
+    physics.spawn({ x: 0, y: 0, z: 0 });
+    for (let i = 0; i < 120; i++) physics.step({ forward: 1, yaw: Math.PI / 2 });
+    assert.ok(physics.position().x > -0.30, JSON.stringify(physics.position()));
+  } finally {
+    physics.dispose();
+  }
+});
+
+test('long-range click-to-walk succeeds over a 22m 10-degree hillside slope', async () => {
+  await initPhysics();
+  const slopeAngle = (10 * Math.PI) / 180;
+  const slope = Math.tan(slopeAngle);
+  const length = 30;
+  const geom = new T.PlaneGeometry(8, length, 4, 30);
+  geom.rotateX(-Math.PI / 2);
+  const pos = geom.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    pos.setY(i, -z * slope);
+  }
+  geom.computeVertexNormals();
+  const road = new T.Mesh(geom);
+  road.userData.role = 'floor';
+  const group = new T.Group();
+  group.add(road);
+  group.updateMatrixWorld(true);
+  const physics = new WalkingWorld(extractCollisionMeshes(group));
+  try {
+    const startZ = 11, goalZ = -11;
+    const start = physics.spawn({ x: 0, y: -startZ * slope, z: startZ });
+    const goal = { x: 0, y: -goalZ * slope, z: goalZ };
+    const t0 = performance.now();
+    const route = planResidentRoute(physics, start, goal, { ...PLAYER, supportRadius: 0.18 });
+    const elapsed = performance.now() - t0;
+    assert.ok(route && route.length > 50, 'expected multi-segment hillside route');
+    assert.ok(elapsed < 100, `route planning took ${elapsed.toFixed(1)}ms`);
+    assert.ok(Math.abs(route.at(-1).z - goalZ) < 0.05);
+    assert.ok(Math.abs(route.at(-1).y - goal.y) < 0.1);
+  } finally {
+    physics.dispose();
+    geom.dispose();
+  }
+});
+
+test('chooseOpenSpawnYaw honors spawnYaw override and faces away from nearby obstacles toward open space', async () => {
+  await initPhysics();
+  const room = new T.Group();
+  const floor = boxBoundary(12, 0.2, 12, 'floor');
+  floor.position.y = -0.1;
+  // Block -Z, +X, and -X near (0, 0, 0), leaving +Z completely open.
+  const frontBlocker = boxBoundary(3, 1.5, 0.4, 'wall');
+  frontBlocker.position.set(0, 0.75, -0.7);
+  const leftBlocker = boxBoundary(0.4, 1.5, 3, 'wall');
+  leftBlocker.position.set(-0.7, 0.75, 0);
+  const rightBlocker = boxBoundary(0.4, 1.5, 3, 'wall');
+  rightBlocker.position.set(0.7, 0.75, 0);
+  room.add(floor, frontBlocker, leftBlocker, rightBlocker);
+  room.updateMatrixWorld(true);
+  const physics = new WalkingWorld(extractCollisionMeshes(room));
+  try {
+    const feet = physics.spawn({ x: 0, y: 0, z: 0 });
+    assert.equal(chooseOpenSpawnYaw(physics, feet, { manifest: { spawnYaw: 1.25 } }), 1.25);
+    const yaw = chooseOpenSpawnYaw(physics, feet, {});
+    // Facing +Z corresponds to dir = (-sin(yaw), -cos(yaw)) ≈ (0, +1), so -cos(yaw) > 0.85.
+    assert.ok(-Math.cos(yaw) > 0.85, `expected yaw facing +Z, got ${yaw}`);
   } finally {
     physics.dispose();
   }
