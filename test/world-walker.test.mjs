@@ -163,20 +163,43 @@ test('core bounds trim by axis, exclude invalid triples, and keep exact bounds b
   assert.ok(scanFraming([...room, ...sky]).box.max.z < 4);
 });
 
-test('interior framing needs surrounding walls and a roof or outer shell', () => {
+test('interior framing needs surrounding walls and a floor, roof or outer shell', () => {
   const box = new T.Box3(new T.Vector3(-4, 0, -4), new T.Vector3(4, 3, 4));
-  const walls = [], roof = [], solid = [];
+  const walls = [], roof = [], floor = [], solid = [];
   for (let i = 0; i < 128; i++) {
     const a = i * Math.PI / 64;
     walls.push([3.8 * Math.cos(a), 1.5, 3.8 * Math.sin(a)]);
     roof.push([2 * Math.cos(a), 3, 2 * Math.sin(a)]);
+    floor.push([2 * Math.cos(a), 0, 2 * Math.sin(a)]);
     solid.push([Math.cos(a), 1.5, Math.sin(a)]);
   }
   assert.ok(estimateEnclosure([...walls, ...roof], box));
+  assert.ok(estimateEnclosure([...walls, ...floor], box));
   assert.equal(estimateEnclosure(walls, box), false);
   assert.equal(estimateEnclosure([...walls.slice(0, 40), ...roof], box), false);
   assert.equal(estimateEnclosure([...walls, ...roof, ...solid], box), false);
   assert.equal(estimateEnclosure(roof, box), false);
+
+  // Upright open-air courtyard keeps Y-up preview while inverted courtyard flips.
+  const courtyardWalls = [];
+  for (let i = 0; i < 128; i++) {
+    const a = i * Math.PI / 64;
+    for (const y of [0.8, 1.5, 2.2, 3]) courtyardWalls.push([3.8 * Math.cos(a), y, 3.8 * Math.sin(a)]);
+  }
+  const uprightCourtyard = [...courtyardWalls, ...floor];
+  const invertedCourtyard = uprightCourtyard.map(([x, y, z]) => [x, -y, z]);
+  assert.equal(scanFraming(uprightCourtyard).enclosed, true);
+  assert.equal(scanFraming(uprightCourtyard).upSign, 1);
+  assert.equal(scanFraming(invertedCourtyard).enclosed, true);
+  assert.equal(scanFraming(invertedCourtyard).upSign, -1);
+
+  // Taller-than-wide subjects stay exterior regardless of Y orientation.
+  const tallBox = new T.Box3(new T.Vector3(-1.2, 0, -1.2), new T.Vector3(1.2, 3, 1.2));
+  const tallRim = walls.map(([x, y, z]) => [x * 0.3, y, z * 0.3]);
+  const tallBase = floor.map(([x, y, z]) => [x * 0.3, y, z * 0.3]);
+  const tallTop = roof.map(([x, y, z]) => [x * 0.3, y, z * 0.3]);
+  assert.equal(estimateEnclosure([...tallRim, ...tallBase], tallBox), false);
+  assert.equal(estimateEnclosure([...tallRim, ...tallTop], tallBox), false);
 });
 
 test('a one-sided distant sky sets the panorama preview up, while a symmetric sky keeps the object view', () => {

@@ -77,9 +77,11 @@ export function scanFraming(samples) {
 export function estimateEnclosure(samples, coreBox) {
   if (samples.length < 64 || coreBox.isEmpty()) return false;
   const size = coreBox.getSize(new T.Vector3()), center = coreBox.getCenter(new T.Vector3());
-  if (Math.min(size.x, size.y, size.z) < 1e-4 || size.y > 1.5 * Math.min(size.x, size.z)) return false;
+  // Walkable enclosures span wider horizontally than tall; taller-than-wide captures stay exterior.
+  if (Math.min(size.x, size.y, size.z) < 1e-4 || size.y > 1.5 * Math.min(size.x, size.z) ||
+      size.y > Math.max(size.x, size.z)) return false;
   const walls = Array(8).fill(0);
-  let middle = 0, inner = 0, overhead = 0, outside = 0;
+  let middle = 0, inner = 0, highCap = 0, lowCap = 0, outside = 0;
   for (const [x, y, z] of samples) {
     const dx = 2 * (x - center.x) / size.x, dz = 2 * (z - center.z) / size.z;
     const dy = 2 * (y - center.y) / size.y, r = Math.hypot(dx, dz);
@@ -88,12 +90,14 @@ export function estimateEnclosure(samples, coreBox) {
       if (r < 0.45) inner++;
       if (r > 0.5) walls[Math.floor((Math.atan2(dz, dx) / (2 * Math.PI) + 1) * 8) % 8]++;
     }
-    if (r < 0.85 && dy > 0.55 && dy < 1.1) overhead++;
+    // Check both +Y and -Y caps symmetrically so upright open-air courtyards match inverted scans.
+    if (r < 0.85 && dy > 0.55 && dy < 1.1) highCap++;
+    if (r < 0.85 && dy < -0.55 && dy > -1.1) lowCap++;
     if (r > 2.5) outside++;
   }
   const sectors = walls.filter((n) => n >= Math.max(2, samples.length * 0.0015)).length;
   return sectors >= 6 && inner < 0.16 * middle &&
-    (overhead > samples.length * 0.015 || outside > samples.length * 0.025);
+    (Math.max(highCap, lowCap) > samples.length * 0.015 || outside > samples.length * 0.025);
 }
 
 export function pivotTransformMatrix(pivot, deltaMatrix) {
