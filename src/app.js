@@ -21,8 +21,8 @@ import { disposeModelAssets } from './shared/dispose-model-assets.js';
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas'),
   renderer = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
-const qualityModes = ['auto', 'smooth', 'sharp'];
-let qualityMode = 'auto', renderUntil = 0, renderedFrames = 0, skippedFrames = 0;
+const qualityModes = ['sharp', 'auto', 'smooth'];
+let qualityMode = 'sharp', renderUntil = 0, renderedFrames = 0, skippedFrames = 0;
 let motionEnd = -Infinity, sharpenFrames = 0, splatsDirty = false;
 let settledView = false, finalSharpFrames = 0;
 const frameTimes = [];
