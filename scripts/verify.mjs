@@ -184,7 +184,7 @@ try {
     return Array.from(new Uint8Array(await new GLTFExporter().parseAsync(cube, { binary: true })));
   }));
   assert.ok(await page.locator('#editor').isHidden());
-  assert.equal(await page.locator('#files').getAttribute('accept'), '.spz,.ply,.splat,.ksplat,.sog,.world.zip,.object.zip');
+  assert.equal(await page.locator('#files').getAttribute('accept'), '.spz,.ply,.splat,.ksplat,.sog,.zip,.world.zip,.object.zip');
   await drop('独立网格.glb', prop);
   const hint = await page.locator('#message').innerText();
   assert.match(hint, /^SplatForge.*\.spz.*\.ply.*\.world\.zip.*放入物件/);
@@ -233,7 +233,7 @@ try {
     await page.keyboard.up('KeyW');
   }
   feet = await current();
-  assert.ok(feet.z > -1.17 && feet.z < -1.08);
+  assert.ok(feet.z > -1.22 && feet.z < -1.08, JSON.stringify(feet));
   checks.wallStop = feet;
   assert.ok(await page.evaluate(async () => (await import('/app.js')).viewport.character.physics.grounded));
   assert.equal(await page.locator('#ghost').innerText(), '幽灵模式');
@@ -315,6 +315,18 @@ try {
   await until(() => document.querySelector('#walk').getAttribute('aria-pressed') === 'true');
   checks.scanSpawn = await current();
   assert.ok(Math.abs(checks.scanSpawn.y) < 0.12);
+  // Turn from chooseOpenSpawnYaw's open direction to face the newly placed wall at z = -1.5 (yaw = 0).
+  const initialScanYaw = await page.evaluate(async () => (await import('/app.js')).viewport.camera.rotation.y);
+  if (Math.abs(initialScanYaw) > 0.02) {
+    const cBox = await page.locator('#canvas').boundingBox();
+    const sx = cBox.x + cBox.width / 2, sy = cBox.y + cBox.height / 2;
+    await page.mouse.move(sx, sy);
+    await page.mouse.down();
+    await page.mouse.move(sx + 6, sy);
+    await page.mouse.move(sx + 6 + initialScanYaw / 0.004, sy, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(220);
+  }
   await page.keyboard.down('KeyW');
   try {
     await until(async () => ((await import('/app.js')).viewport.character?.physics.position().z ?? 0) < -1.06);

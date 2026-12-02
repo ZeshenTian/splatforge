@@ -1,0 +1,151 @@
+<!doctype html>
+
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta content="width=device-width,initial-scale=1,viewport-fit=cover" name="viewport" />
+    <title>古风茶院 · 3D 实景漫游</title>
+    <meta content="手机浏览器点开即逛的第一人称 3D 实景空间" name="description" />
+    <meta content="古风茶院 · 3D 实景漫游" property="og:title" />
+    <meta content="手机浏览器点开即逛的第一人称 3D 实景空间" property="og:description" />
+    <meta content="https://zeshentian.github.io/splatforge-worlds/tea-courtyard.jpg" property="og:image" />
+    <meta content="summary_large_image" name="twitter:card" />
+    <link href="data:," rel="icon" />
+    <link href="../tokens.css" rel="stylesheet" />
+    <link href="../walk.css" rel="stylesheet" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "../vendor/three.module.js",
+          "three/addons/": "../addons/",
+          "@sparkjsdev/spark": "../vendor/spark.js"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <svg aria-hidden="true" class="symbols">
+      <symbol id="i-reset" viewBox="0 0 24 24">
+        <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+        <path d="M3 3v5h5"></path>
+      </symbol>
+      <symbol id="i-close" viewBox="0 0 24 24">
+        <path d="M6 6l12 12M18 6 6 18"></path>
+      </symbol>
+    </svg>
+
+    <div class="walk-shell" id="walkShell">
+      <canvas
+        aria-label="三维实景漫游视口"
+        data-aria-en="3D walkthrough viewport"
+        data-aria-zh="三维实景漫游视口"
+        id="canvas"
+        tabindex="0"
+      ></canvas>
+
+      <div class="webview-banner" hidden id="webviewBanner" role="region" aria-label="浏览器打开建议" data-aria-zh="浏览器打开建议" data-aria-en="Browser recommendation">
+        <p
+          class="webview-text"
+          data-en="In-app browsers may limit 3D performance. Tap ··· and open in Safari or Chrome for smoother walking."
+          data-zh="微信/应用内打开可能卡顿，建议点右上角「···」选择「在 Safari / 系统浏览器中打开」"
+        >
+          微信/应用内打开可能卡顿，建议点右上角「···」选择「在 Safari / 系统浏览器中打开」
+        </p>
+        <button
+          aria-label="关闭提示"
+          class="banner-close"
+          data-aria-en="Dismiss notice"
+          data-aria-zh="关闭提示"
+          id="dismissWebview"
+          type="button"
+        >
+          <svg aria-hidden="true" class="icon"><use href="#i-close"></use></svg>
+        </button>
+      </div>
+
+      <header class="walk-topbar" id="walkTopbar">
+        <div class="topbar-title-wrap">
+          <span aria-hidden="true" class="live-dot"></span>
+          <h1 class="scene-title" id="sceneTitle">古风茶院</h1>
+        </div>
+        <div class="topbar-controls">
+          <button
+            aria-label="回到起点"
+            class="pill-btn"
+            data-aria-en="Return to starting view"
+            data-aria-zh="回到起点"
+            data-title-en="Return to starting view"
+            data-title-zh="回到起点"
+            disabled
+            id="resetSpawn"
+            title="回到起点"
+            type="button"
+          >
+            <svg aria-hidden="true" class="icon"><use href="#i-reset"></use></svg>
+            <span class="btn-text" data-en="Start" data-zh="起点">起点</span>
+          </button>
+          <button
+            aria-label="切换画质"
+            class="pill-btn"
+            data-aria-en="Cycle render quality"
+            data-aria-zh="切换画质"
+            id="qualityBtn"
+            type="button"
+          >
+            画质：自动
+          </button>
+          <button aria-label="Switch to English" class="pill-btn lang-pill" id="language" type="button">EN</button>
+        </div>
+      </header>
+
+      <div
+        aria-label="移动摇杆"
+        class="joystick-zone"
+        data-aria-en="Movement joystick"
+        data-aria-zh="移动摇杆"
+        id="joystickZone"
+        role="group"
+      >
+        <div class="joystick-base" id="joystickBase">
+          <div class="joystick-knob" id="joystickKnob"></div>
+        </div>
+      </div>
+
+      <p
+        class="gesture-hint"
+        data-en="Drag to look · Joystick, two-finger pinch, or tap ground to walk"
+        data-zh="单指拖动环视 · 左下摇杆 / 双指缩放 / 点地面行走"
+        hidden
+        id="gestureHint"
+      >
+        单指拖动环视 · 左下摇杆 / 双指缩放 / 点地面行走
+      </p>
+
+      <div aria-live="polite" class="toast" data-tone="info" id="message" role="status"></div>
+
+      <section class="load-overlay" id="loadOverlay" aria-labelledby="loadTitle">
+        <div aria-hidden="true" class="load-poster" id="loadPoster"></div>
+        <div class="load-card">
+          <span class="load-tag" data-en="3D Photorealistic Walkthrough" data-zh="3D 实景可走空间">3D 实景可走空间</span>
+          <h2 class="load-title" id="loadTitle">古风茶院</h2>
+          <p class="load-stage" id="loadStage" role="status" aria-live="polite">正在连接静态存储…</p>
+          <progress aria-labelledby="loadStage" class="load-progress" id="loadProgress" max="1"></progress>
+          <p class="load-bytes" id="loadBytes"></p>
+          <p
+            class="load-tip"
+            data-en="First load streams ~28 MB of 3D data · Best viewed in Safari or Chrome"
+            data-zh="首次进入需加载约 28 MB 实景数据 · 推荐用 Safari 或系统浏览器打开"
+            id="loadTip"
+          >
+            首次进入需加载约 28 MB 实景数据 · 推荐用 Safari 或系统浏览器打开
+          </p>
+          <div class="error-actions" hidden id="errorActions">
+            <button class="retry-btn" data-en="Retry loading" data-zh="重新加载" id="retryBtn" type="button">重新加载</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script src="../walk.js" type="module"></script>
+  </body>
+</html>

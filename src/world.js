@@ -153,7 +153,8 @@ export async function loadWorld(input, renderer, options = {}) {
     autoColliderStats: source.manifest?.colliderStats,
   };
   try {
-    const fileBytes = new Uint8Array(await background.arrayBuffer());
+    const fileBytes = source.backgroundBytes ?? new Uint8Array(await background.arrayBuffer());
+    source.backgroundBytes = undefined;
     if (/\.ply$/i.test(background.name)) checkSplatPly(fileBytes);
     if (/\.splat$/i.test(background.name)) checkSplatRaw(fileBytes);
     if (/\.spz$/i.test(background.name)) checkSpz(fileBytes);
@@ -165,11 +166,11 @@ export async function loadWorld(input, renderer, options = {}) {
       fileName: background.name,
       lod,
       nonLod: lod,
-      raycastable: true,
+      raycastable: options.raycastable ?? true,
     });
     world.root.add(world.visual);
     await world.visual.initialized;
-    measureScan(world);
+    if (options.measure !== false) measureScan(world);
     if (lod) releaseLodSource(world.visual);
     if (collider) {
       const asset = await model(collider, renderer);
@@ -192,6 +193,12 @@ export async function loadWorld(input, renderer, options = {}) {
       }
       world.transform.applyMatrix4(matrix(source.matrix));
       for (const p of source.props) await addProp(world, p.file, p.matrix);
+    }
+    if (options.measure === false) {
+      world.splatCount = world.visual.numSplats;
+      world.colliders.updateMatrixWorld(true);
+      world.localBounds.setFromObject(world.colliders);
+      world.coreBounds = world.localBounds.clone();
     }
     return world;
   } catch (err) {

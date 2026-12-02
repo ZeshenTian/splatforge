@@ -70,6 +70,15 @@ const english = {
   出生点被障碍物占用: 'The starting point is blocked.',
   '没有找到可安全站立的地面，请检查这个世界的碰撞模型。': 'No safe starting point found. Check the collision surfaces.',
   '无法找到安全落脚点，请重新进入这个世界': 'No safe footing found. Reopen this world.',
+  '正在连接静态存储…': 'Connecting to storage…',
+  '正在下载 3D 空间…': 'Downloading 3D space…',
+  '正在解析点云与物理碰撞…': 'Preparing splats & collision…',
+  '正在进入出生点…': 'Entering starting view…',
+  '空间加载失败，请检查网络或用系统浏览器重试': 'Could not load this 3D space. Check your connection or open in Safari / Chrome.',
+  '画质：自动': 'Quality: Auto',
+  '画质：流畅': 'Quality: Smooth',
+  '画质：高清': 'Quality: HD',
+  已回到起点: 'Returned to start',
 };
 
 let en = false;

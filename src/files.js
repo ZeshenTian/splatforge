@@ -56,16 +56,8 @@ export function isValidSafeBounds(b) {
     b.maxX > b.minX && b.maxZ > b.minZ;
 }
 
-export async function readWorldSource(input) {
-  const files = input instanceof Blob ? [input] : Array.from(input);
-  if (files.length !== 1) throw new WorldInputError(inputHint);
-  const file = files[0];
-  if (!isWorldBundleName(file.name)) {
-    requireScan(file.name);
-    return { background: file };
-  }
-
-  const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+function unpackWorldArchive(archiveBytes) {
+  const entries = unzipSync(archiveBytes);
   if (!entries['world.json']) throw new Error('世界包缺少 world.json');
   const manifest = JSON.parse(strFromU8(entries['world.json']));
   if (!isWorldFormat(manifest?.format) || manifest.version !== 1) throw new Error('不支持的世界包版本');
@@ -79,6 +71,7 @@ export async function readWorldSource(input) {
   return {
     manifest,
     background: asset(manifest.background),
+    backgroundBytes: entries[manifest.background],
     collider: asset(manifest.collider),
     matrix: manifest.matrix,
     spawn: manifest.spawn,
@@ -86,12 +79,28 @@ export async function readWorldSource(input) {
   };
 }
 
-function standardManifest({ matrix, spawn, colliderStats, safeBounds }) {
-  return { format: worldFormat, version: 1, coordinateSystem: 'y-up', unit: 'meter',
-    collider: 'collider.glb', matrix, spawn, colliderStats, ...(safeBounds && { safeBounds }) };
+export async function readWorldSource(input) {
+  if (input instanceof Uint8Array || input instanceof ArrayBuffer) {
+    return unpackWorldArchive(input instanceof Uint8Array ? input : new Uint8Array(input));
+  }
+  const files = input instanceof Blob ? [input] : Array.from(input);
+  if (files.length !== 1) throw new WorldInputError(inputHint);
+  const file = files[0];
+  if (!isWorldBundleName(file.name)) {
+    requireScan(file.name);
+    return { background: file };
+  }
+
+  return unpackWorldArchive(new Uint8Array(await file.arrayBuffer()));
 }
 
-export async function writeWorldBundle({ background, collider, matrix, props, spawn, colliderStats, safeBounds }) {
+function standardManifest({ matrix, spawn, spawnYaw, colliderStats, safeBounds }) {
+  return { format: worldFormat, version: 1, coordinateSystem: 'y-up', unit: 'meter',
+    collider: 'collider.glb', matrix, spawn, ...(Number.isFinite(spawnYaw) && { spawnYaw }),
+    colliderStats, ...(safeBounds && { safeBounds }) };
+}
+
+export async function writeWorldBundle({ background, collider, matrix, props, spawn, spawnYaw, colliderStats, safeBounds }) {
   requireScan(background.name);
   const source = 'source/' + background.name;
   const entries = {
@@ -105,7 +114,7 @@ export async function writeWorldBundle({ background, collider, matrix, props, sp
     objects.push({ file: path, matrix });
   }
   entries['world.json'] = strToU8(JSON.stringify({
-    ...standardManifest({ matrix, spawn, colliderStats, safeBounds }), background: source, props: objects,
+    ...standardManifest({ matrix, spawn, spawnYaw, colliderStats, safeBounds }), background: source, props: objects,
   }, null, 2));
   return new Blob([zipSync(entries, { level: 0 })], { type: 'application/zip' });
 }
