@@ -21,7 +21,7 @@ const decoders = [
 async function applicationFiles() {
   const compiled = await build({
     absWorkingDir: dir,
-    entryPoints: ['app.js', 'loader.js'],
+    entryPoints: ['app.js', 'walk.js', 'loader.js'],
     bundle: true,
     format: 'esm',
     splitting: true,
@@ -43,8 +43,10 @@ async function applicationFiles() {
   });
   const files = new Map(compiled.outputFiles.map((file) => ['/' + basename(file.path), file.contents]));
   files.set('/index.html', await readFile(resolve(dir, 'index.html')));
+  files.set('/walk/index.html', await readFile(resolve(dir, 'walk.html')));
   files.set('/tokens.css', await readFile(resolve(dir, 'tokens.css')));
   files.set('/style.css', await readFile(resolve(dir, 'style.css')));
+  files.set('/walk.css', await readFile(resolve(dir, 'walk.css')));
   files.set('/vendor/spark.js', await readFile(modulePath('@sparkjsdev/spark')));
   // Spark imports FullScreenQuad directly from this Three.js addon.
   files.set('/addons/postprocessing/Pass.js', await readFile(modulePath('three/addons/postprocessing/Pass.js')));
@@ -87,9 +89,15 @@ export async function serve(port = 5173, { review } = {}) {
   files.set('/index.html', files.get('/index.html').toString().replace('</head>',
     () => '<script type="application/json" id="exampleCatalog">' + json + '</script></head>'));
   const server = createServer(async (req, res) => {
-    const path = new URL(req.url, 'http://localhost').pathname;
+    const reqUrl = new URL(req.url, 'http://localhost');
+    const path = reqUrl.pathname;
+    if (path === '/walk') {
+      res.writeHead(302, { Location: '/walk/' + reqUrl.search }).end();
+      return;
+    }
     if (handleReview && path.startsWith('/review/')) return handleReview(path, req, res);
-    let bytes = files.get(path === '/' ? '/index.html' : path);
+    const resolvedPath = path === '/' ? '/index.html' : path === '/walk/' ? '/walk/index.html' : path;
+    let bytes = files.get(resolvedPath);
     if (bundles.has(path)) {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.writeHead(405, { Allow: 'GET, HEAD' }).end();
@@ -126,7 +134,7 @@ export async function serve(port = 5173, { review } = {}) {
       return;
     }
     const mime = { html: 'text/html; charset=utf-8', css: 'text/css', zip: 'application/zip', wasm: 'application/wasm' };
-    res.setHeader('Content-Type', path === '/' ? mime.html : mime[path.split('.').at(-1)] || 'text/javascript');
+    res.setHeader('Content-Type', mime[resolvedPath.split('.').at(-1)] || 'text/javascript');
     res.end(bytes);
   });
   await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));

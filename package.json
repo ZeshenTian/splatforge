@@ -39,6 +39,7 @@
     "dev": "node src/dev.mjs",
     "build": "node src/dev.mjs --build",
     "splatforge": "node src/cli.mjs",
+    "publish-world": "node scripts/publish-world.mjs",
     "test": "node --test test/*.test.mjs",
     "verify": "node scripts/verify.mjs"
   }

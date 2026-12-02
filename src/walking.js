@@ -145,20 +145,26 @@ export function chooseOpenSpawnYaw(physics, feet, world) {
   return bestYaw;
 }
 
-// Keyboard and click-to-walk drive the same Rapier character.
-export async function createPlayerController({ world, scene, camera, canvas, notice }) {
+// Keyboard, touch joystick, two-finger gesture, and click-to-walk drive the same Rapier character.
+export async function createPlayerController({ world, scene, camera, canvas, notice, onTarget }) {
   let physics = await createWalkingPhysics(world);
   const { root, upperBody, legs, arms } = traveler();
   scene.add(root);
   const keys = new Set(),
     controller = new AbortController(),
     opts = { signal: controller.signal };
-  const feet = physics.position();
-  const yaw = chooseOpenSpawnYaw(physics, feet, world);
-  const look = new LookMotion(yaw, -0.03),
+  const initialFeet = { ...physics.position() };
+  const initialYaw = chooseOpenSpawnYaw(physics, initialFeet, world);
+  const initialPitch = -0.03;
+  const look = new LookMotion(initialYaw, initialPitch),
     drag = new LookDrag(),
     smooth = new WalkingCamera(),
     gait = new WalkingGait();
+  const externalMove = { forward: 0, strafe: 0, sprint: false };
+  const activeTouches = new Map();
+  let pinchForward = 0,
+    lastPinchDist = 0,
+    lastPinchMid = null;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   const ray = new T.Raycaster(),
     aim = new T.Vector3();
@@ -182,6 +188,47 @@ export async function createPlayerController({ world, scene, camera, canvas, not
   const flight = new T.Vector3();
   smooth.reset(physics.position());
   const arrows = { ArrowUp: 'KeyW', ArrowDown: 'KeyS', ArrowLeft: 'KeyA', ArrowRight: 'KeyD' };
+  function clearRoute() {
+    if (route.length) {
+      route = [];
+      onTarget?.(null, false);
+    }
+  }
+  function setMoveInput(forward = 0, strafe = 0, sprint = false) {
+    const mag = Math.hypot(forward, strafe);
+    if (mag < 0.04) {
+      externalMove.forward = 0;
+      externalMove.strafe = 0;
+      externalMove.sprint = false;
+      return;
+    }
+    const scale = mag > 1 ? 1 / mag : 1;
+    externalMove.forward = forward * scale;
+    externalMove.strafe = strafe * scale;
+    externalMove.sprint = Boolean(sprint);
+    orbiting = false;
+    clearRoute();
+  }
+  function resetToSpawn() {
+    keys.clear();
+    externalMove.forward = 0;
+    externalMove.strafe = 0;
+    externalMove.sprint = false;
+    pinchForward = 0;
+    activeTouches.clear();
+    clearRoute();
+    drag.cancel();
+    accumulated = 0;
+    if (ghost) toggleGhost();
+    physics.placeAt(initialFeet);
+    for (let i = 0; i < 12; i++) physics.step({});
+    const settled = physics.position();
+    smooth.reset(settled);
+    gait.reset();
+    look.reset(initialYaw, initialPitch);
+    update(0);
+    return settled;
+  }
   function toggleView() {
     firstPerson = !firstPerson;
     root.visible = !ghost;
@@ -191,7 +238,7 @@ export async function createPlayerController({ world, scene, camera, canvas, not
   function toggleGhost() {
     ghost = !ghost;
     keys.clear();
-    route = [];
+    clearRoute();
     drag.cancel();
     accumulated = 0;
     const feet = physics.position();
@@ -219,7 +266,7 @@ export async function createPlayerController({ world, scene, camera, canvas, not
         e.preventDefault();
         keys.add(code);
         if (!ghost && ['KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(code)) orbiting = false;
-        route = [];
+        clearRoute();
       }
     },
     opts,
@@ -229,22 +276,70 @@ export async function createPlayerController({ world, scene, camera, canvas, not
     'blur',
     () => {
       keys.clear();
+      externalMove.forward = 0;
+      externalMove.strafe = 0;
+      externalMove.sprint = false;
+      pinchForward = 0;
+      activeTouches.clear();
       drag.cancel();
     },
     opts,
   );
+  function clearTouch(pointerId) {
+    if (!activeTouches.delete(pointerId)) return;
+    if (activeTouches.size < 2) {
+      lastPinchDist = 0;
+      lastPinchMid = null;
+    }
+  }
   canvas.addEventListener(
     'pointerdown',
     (e) => {
       if (e.button !== 0) return;
-      drag.begin(e.pointerId, e.clientX, e.clientY);
-      canvas.setPointerCapture(e.pointerId);
+      if (e.pointerType === 'touch') {
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouches.size >= 2) {
+          drag.cancel();
+          const [a, b] = [...activeTouches.values()];
+          lastPinchDist = Math.hypot(b.x - a.x, b.y - a.y);
+          lastPinchMid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          try { canvas.setPointerCapture(e.pointerId); } catch {}
+          return;
+        }
+      }
+      if (drag.pointerId === null) {
+        drag.begin(e.pointerId, e.clientX, e.clientY);
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+      }
     },
     opts,
   );
   canvas.addEventListener(
     'pointermove',
     (e) => {
+      if (activeTouches.has(e.pointerId)) {
+        activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        if (activeTouches.size >= 2) {
+          const [a, b] = [...activeTouches.values()];
+          const dist = Math.hypot(b.x - a.x, b.y - a.y);
+          const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+          const dDist = dist - lastPinchDist;
+          const dMidX = lastPinchMid ? mid.x - lastPinchMid.x : 0;
+          const dMidY = lastPinchMid ? lastPinchMid.y - mid.y : 0;
+          lastPinchDist = dist;
+          lastPinchMid = mid;
+          if (Math.abs(dMidX) > 0.4) look.pointer(dMidX, 0);
+          const impulse = T.MathUtils.clamp(dDist * 0.11 + dMidY * 0.07, -1, 1);
+          if (Math.abs(impulse) > 0.02) {
+            pinchForward = Math.abs(impulse) >= Math.abs(pinchForward)
+              ? impulse
+              : T.MathUtils.clamp(pinchForward * 0.65 + impulse * 0.35, -1, 1);
+            orbiting = false;
+            clearRoute();
+          }
+          return;
+        }
+      }
       const d = drag.move(e.pointerId, e.clientX, e.clientY);
       if (d) {
         if (!ghost && !firstPerson) orbiting = true;
@@ -253,10 +348,14 @@ export async function createPlayerController({ world, scene, camera, canvas, not
     },
     opts,
   );
-  canvas.addEventListener('pointercancel', () => drag.cancel(), opts);
+  canvas.addEventListener('pointercancel', (e) => {
+    clearTouch(e.pointerId);
+    if (e.pointerId === drag.pointerId) drag.cancel();
+  }, opts);
   canvas.addEventListener(
     'pointerup',
     (e) => {
+      clearTouch(e.pointerId);
       if (e.pointerId !== drag.pointerId || drag.end(e.pointerId) || ghost) return;
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(
@@ -270,7 +369,10 @@ export async function createPlayerController({ world, scene, camera, canvas, not
       }
       route =
         planResidentRoute(physics, physics.position(), hit.point, { ...PLAYER, supportRadius: 0.18 }) || [];
-      if (route.length) orbiting = false;
+      if (route.length) {
+        orbiting = false;
+        onTarget?.(hit.point, true);
+      }
       if (!route.length) notice('目标过远或被阻挡，请选择附近地面', 'warn');
     },
     opts,
@@ -282,11 +384,35 @@ export async function createPlayerController({ world, scene, camera, canvas, not
       camera.position.z = T.MathUtils.clamp(camera.position.z, b.minZ, b.maxZ);
     }
   }
+  function combinedMoveInput() {
+    const kb = walkingInput(keys, look.yaw);
+    let forward = kb.forward + externalMove.forward + pinchForward;
+    let strafe = kb.strafe + externalMove.strafe;
+    const mag = Math.hypot(forward, strafe);
+    if (mag > 1) {
+      forward /= mag;
+      strafe /= mag;
+    }
+    return {
+      forward: Math.abs(forward) < 0.02 ? 0 : forward,
+      strafe: Math.abs(strafe) < 0.02 ? 0 : strafe,
+      yaw: look.yaw,
+      sprint: Boolean(kb.sprint || externalMove.sprint),
+      jump: false,
+    };
+  }
   function update(dt) {
     look.update(dt);
+    if (activeTouches.size >= 2) {
+      pinchForward *= Math.exp(-3.2 * Math.min(dt, 0.12));
+      if (Math.abs(pinchForward) < 0.02) pinchForward = 0;
+    } else if (pinchForward) {
+      pinchForward *= Math.exp(-9 * Math.min(dt, 0.12));
+      if (Math.abs(pinchForward) < 0.02) pinchForward = 0;
+    }
     if (ghost) {
       camera.rotation.set(look.pitch, look.yaw, 0, 'YXZ');
-      const { forward, strafe, sprint } = walkingInput(keys, look.yaw);
+      const { forward, strafe, sprint } = combinedMoveInput();
       flight.set(strafe, 0, -forward).applyQuaternion(camera.quaternion);
       flight.y += Number(keys.has('KeyE')) - Number(keys.has('KeyQ'));
       camera.position.addScaledVector(flight.normalize(), Math.min(dt, 0.12) * (sprint ? 9 : 3));
@@ -297,8 +423,10 @@ export async function createPlayerController({ world, scene, camera, canvas, not
     while (accumulated >= FIXED_STEP) {
       accumulated -= FIXED_STEP;
       const pos = physics.position();
-      let input = walkingInput(keys, look.yaw);
+      let input = combinedMoveInput();
+      const hadRoute = route.length > 0;
       while (route.length && Math.hypot(route[0].x - pos.x, route[0].z - pos.z) < 0.1) route.shift();
+      if (hadRoute && !route.length) onTarget?.(null, false);
       if (route.length) input = { forward: 1, yaw: Math.atan2(pos.x - route[0].x, pos.z - route[0].z) };
       physics.step(input);
       smooth.sample(physics.position());
@@ -339,10 +467,12 @@ export async function createPlayerController({ world, scene, camera, canvas, not
   return {
     get physics() { return physics; },
     get isMoving() {
-      const input = walkingInput(keys, look.yaw);
+      const input = combinedMoveInput();
       return Boolean(input.forward || input.strafe || route.length || (ghost ?
         keys.has('KeyE') || keys.has('KeyQ') : !physics.grounded));
     },
+    setMoveInput,
+    resetToSpawn,
     rebuildAt(anchor) {
       const next = buildWalkingPhysics(world, anchor);
       next.distance += physics.distance;
@@ -350,7 +480,7 @@ export async function createPlayerController({ world, scene, camera, canvas, not
       next.collisions += physics.collisions;
       physics.dispose();
       physics = next;
-      route = [];
+      clearRoute();
       accumulated = 0;
       smooth.reset(next.position());
       update(0);

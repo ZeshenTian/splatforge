@@ -13,9 +13,10 @@ npm run dev
 
 Open the URL printed by the development server, normally [http://127.0.0.1:5173/](http://127.0.0.1:5173/). Drop a single `.spz`, Gaussian `.ply`, `.splat`, `.ksplat`, or single-file `.sog` onto the canvas. A previously exported `.world.zip` or `.object.zip` reopens in its saved mode. A conventional point-cloud PLY needs a Gaussian reconstruction first.
 
-### Web Studio / Live Demo
+### Web Studio & Read-Only Mobile Showcase
 
-The planned GitHub Pages address becomes available after the first push and activation of Pages. Until then, the local Studio above provides the same file-drop workflow. Your scan is processed in your browser. [Planned SplatForge demo](https://zeshentian.github.io/splatforge/)
+- **Web Studio**: [https://zeshentian.github.io/splatforge/](https://zeshentian.github.io/splatforge/) — Drop a scan or `.world.zip` in your browser to calibrate, adjust collisions, and export. Everything runs locally in your browser.
+- **Read-Only Buyer Walkthrough (`/walk/`)**: [Tea Courtyard Sample](https://zeshentian.github.io/splatforge/walk/?scene=tea-courtyard) — A stripped-down, mobile-first viewer with zero editing panels, determinate download progress, WeChat/in-app browser guidance, virtual thumbstick, two-finger walk, and tap-to-walk navigation. Publish any reviewed `.world.zip` to static object storage with `npm run publish-world -- <bundle.world.zip> --slug <slug>` (supports GitHub Pages static object buckets and S3/R2/OSS endpoints; see [RUNBOOK.md](RUNBOOK.md)).
 
 The Studio chooses a mode from the scan geometry. Open **Adjustments** to fine-tune the result, or use **Advanced settings** to switch modes. **Export** offers a complete bundle, an engine-ready collision export or clean object SPZ, and a Three.js loading snippet.
 
@@ -96,6 +97,7 @@ When extracting a scene for another engine, apply the column-major calibration m
 | Component | Responsibility |
 |---|---|
 | [Studio](src/app.js) | File drop, automatic mode selection, scene and object adjustments, and export |
+| [Read-only walkthrough](src/walk.js) | Mobile-first public showcase without editing UI, streaming `.world.zip` from static storage |
 | [Scene preparation](src/scene-leveling.js) and [collider generation](src/auto-collider.js) | Fit a support plane and generate walkable floors and blocking walls |
 | [Walking](src/walking.js) | First-person movement, grounded collision, navigation and ghost flight |
 | [Object preparation](src/object-prep.js) and [object export](src/object-export.js) | Identify the subject, normalize its pose and scale, and bake the SPZ and proxy |

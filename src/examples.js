@@ -110,7 +110,7 @@ export async function galleryBundle() {
   try {
     const bundle = await writeWorldBundle({
       background: splatFile('山影展廊.ply', rows), collider: await binaryScene(shell),
-      matrix: new T.Matrix4().toArray(), props: [], spawn: { x: 0, y: 0, z: 1.35 },
+      matrix: new T.Matrix4().toArray(), props: [], spawn: { x: 0, y: 0, z: 1.35 }, spawnYaw: 0,
     });
     return new File([bundle], '山影展廊.world.zip');
   } finally {
