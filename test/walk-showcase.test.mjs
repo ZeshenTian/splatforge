@@ -11,6 +11,7 @@ import {
 import {
   buildShowcaseUrl,
   sanitizeSlug,
+  signOssPutRequest,
   signS3PutRequest,
 } from '../scripts/publish-world.mjs';
 import { strToU8 } from 'three/addons/libs/fflate.module.js';
@@ -118,6 +119,20 @@ test('publish-world helpers sanitize slugs, format showcase URLs, and sign S3/R2
   });
   assert.equal(signed.url, 'https://demo.r2.cloudflarestorage.com/splatforge-worlds/scenes/tea-courtyard.world.zip');
   assert.match(signed.headers.Authorization, /^AWS4-HMAC-SHA256 Credential=AKIAIOSFODNN7EXAMPLE\/20261202\/auto\/s3\/aws4_request/);
+
+  const ossSigned = signOssPutRequest({
+    endpoint: 'https://oss-cn-hongkong.aliyuncs.com',
+    bucket: 'splatforge-hk',
+    key: 'tea-courtyard.world.zip',
+    accessKeyId: 'LTAI5tDemoKeyId',
+    accessKeySecret: 'demoSecretKey123456',
+    contentType: 'application/zip',
+    cacheControl: 'public, max-age=3600',
+    now: new Date('2026-12-02T03:00:00.000Z'),
+  });
+  assert.equal(ossSigned.url, 'https://splatforge-hk.oss-cn-hongkong.aliyuncs.com/tea-courtyard.world.zip');
+  assert.equal(ossSigned.headers.Date, 'Wed, 02 Dec 2026 03:00:00 GMT');
+  assert.match(ossSigned.headers.Authorization, /^OSS LTAI5tDemoKeyId:[A-Za-z0-9+/]+=*$/);
 });
 
 test('readWorldSource accepts raw Uint8Array world bundles without extra File round-trips', async () => {
