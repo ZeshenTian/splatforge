@@ -75,9 +75,9 @@ const english = {
   '正在解析点云与物理碰撞…': 'Preparing splats & collision…',
   '正在进入出生点…': 'Entering starting view…',
   '空间加载失败，请检查网络或用系统浏览器重试': 'Could not load this 3D space. Check your connection or open in Safari / Chrome.',
-  '画质：自动': 'Quality: Auto',
-  '画质：流畅': 'Quality: Smooth',
-  '画质：高清': 'Quality: HD',
+  '画质：自动': 'Auto',
+  '画质：流畅': 'Smooth',
+  '画质：高清': 'HD',
   已回到起点: 'Returned to start',
 };
 
@@ -110,10 +110,16 @@ export function refreshLanguage() {
   toggle.setAttribute('aria-label', en ? '切换为中文' : 'Switch to English');
 }
 
-export function switchLanguage() {
-  en = !en;
-  try {
-    localStorage.setItem('walker-language', en ? 'en' : 'zh');
-  } catch {}
+export function setLanguage(isEn, { persist = false } = {}) {
+  en = Boolean(isEn);
+  if (persist) {
+    try {
+      localStorage.setItem('walker-language', en ? 'en' : 'zh');
+    } catch {}
+  }
   refreshLanguage();
+}
+
+export function switchLanguage() {
+  setLanguage(!en, { persist: true });
 }

@@ -1,9 +1,15 @@
-import { t, refreshLanguage, switchLanguage } from './locale.js';
+import { t, setLanguage } from './locale.js';
 import * as T from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { disposeWorld, loadWorld } from './world.js';
 import { createPlayerController } from './walking.js';
-import { isInAppWebView, resolveShowcaseTarget, validateBundleUrl } from './walk-url.js';
+import {
+  BUILTIN_SHOWCASE_SCENES,
+  DEFAULT_BUCKET_BASE,
+  isInAppWebView,
+  resolveShowcaseTarget,
+  validateBundleUrl,
+} from './walk-url.js';
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -19,7 +25,16 @@ try {
   else if (qualityModes.includes(saved)) qualityMode = saved;
 } catch {}
 
-if (urlParams.get('lang') === 'en' && document.documentElement.lang !== 'en') switchLanguage();
+// Default showcase language is English unless ?lang=zh or user previously toggled to zh.
+let walkEn = true;
+try {
+  const langParam = urlParams.get('lang');
+  const savedLang = localStorage.getItem('splatforge-walk-lang');
+  if (langParam === 'zh') walkEn = false;
+  else if (langParam === 'en') walkEn = true;
+  else if (savedLang === 'zh') walkEn = false;
+} catch {}
+setLanguage(walkEn);
 
 const renderer = new T.WebGLRenderer({
   canvas,
@@ -75,6 +90,9 @@ targetRing.visible = false;
 overlay.add(targetRing);
 
 let targetMeta = null;
+let sceneCatalog = Object.values(BUILTIN_SHOWCASE_SCENES).map((entry) => ({ ...entry }));
+let loadTicket = 0;
+let activeAbort = null;
 let world = null;
 let walker = null;
 let spark = null;
@@ -127,6 +145,53 @@ function qualityLabel(mode) {
   return t('画质：自动');
 }
 
+function renderSceneGrid() {
+  const grid = $('sceneGrid');
+  if (!grid) return;
+  const en = document.documentElement.lang === 'en';
+  grid.replaceChildren();
+  for (const item of sceneCatalog) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'scene-card';
+    btn.dataset.slug = item.slug;
+    btn.setAttribute('aria-current', String(targetMeta?.slug === item.slug));
+    if (item.poster) {
+      const img = document.createElement('img');
+      img.className = 'scene-card-thumb';
+      img.src = item.poster;
+      img.alt = en ? item.titleEn : item.titleZh;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      btn.append(img);
+    }
+    const meta = document.createElement('span');
+    meta.className = 'scene-card-meta';
+    const nameEl = document.createElement('span');
+    nameEl.className = 'scene-card-name';
+    nameEl.textContent = en ? item.titleEn : item.titleZh;
+    const tagEl = document.createElement('span');
+    tagEl.className = 'scene-card-tag';
+    tagEl.textContent = en ? (item.tagEn || '3DGS Space') : (item.tagZh || '3DGS 空间');
+    meta.append(nameEl, tagEl);
+    btn.append(meta);
+    btn.onclick = () => {
+      try { $('sceneSwitcher').hidePopover(); } catch {}
+      if (targetMeta?.slug === item.slug && world) return;
+      switchScene(item);
+    };
+    grid.append(btn);
+  }
+  const countEl = $('sceneCount');
+  if (countEl) countEl.textContent = String(sceneCatalog.length);
+  const headingEl = document.querySelector('.switcher-heading');
+  if (headingEl) {
+    headingEl.textContent = en
+      ? `Explore ${sceneCatalog.length} Walkable Spaces`
+      : `切换 ${sceneCatalog.length} 套可走实景空间`;
+  }
+}
+
 function updateTitles() {
   if (!targetMeta) return;
   const en = document.documentElement.lang === 'en';
@@ -138,6 +203,7 @@ function updateTitles() {
   if (!coarsePointer && !document.body.classList.contains('has-touch')) {
     $('gestureHint').textContent = t('WASD 行走 · 拖动环视 · 点击地面自动前往');
   }
+  renderSceneGrid();
 }
 
 function setQuality(mode) {
@@ -154,7 +220,9 @@ $('qualityBtn').onclick = () => {
 };
 
 $('language').onclick = () => {
-  switchLanguage();
+  walkEn = !walkEn;
+  try { localStorage.setItem('splatforge-walk-lang', walkEn ? 'en' : 'zh'); } catch {}
+  setLanguage(walkEn);
   updateTitles();
   if (messageText) {
     $('message').textContent = t(messageText);
@@ -267,8 +335,8 @@ function setProgressUI({ stage, fraction = null, bytesLoaded = 0, bytesTotal = 0
   }
 }
 
-async function fetchBundleWithProgress(url, fallbackBytes = 0) {
-  const response = await fetch(url, { mode: 'cors' });
+async function fetchBundleWithProgress(url, fallbackBytes = 0, signal) {
+  const response = await fetch(url, { mode: 'cors', signal });
   if (!response.ok) {
     throw new Error(`HTTP ${response.status}`);
   }
@@ -342,63 +410,134 @@ function waitForFirstSplatFrame(targetWorld) {
   });
 }
 
-async function hydrateFromCatalog(meta) {
-  if (!meta.catalogUrl || !meta.slug || urlParams.get('src')) return meta;
+async function hydrateCatalogAndMeta(meta) {
+  if (!meta.catalogUrl || meta.solo) return meta;
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+    const timer = setTimeout(() => controller.abort(), 3000);
     const res = await fetch(meta.catalogUrl, { signal: controller.signal, mode: 'cors' });
     clearTimeout(timer);
     if (!res.ok) return meta;
     const data = await res.json();
-    const item = data?.worlds?.[meta.slug];
-    if (!item) return meta;
-    return {
-      ...meta,
-      url: item.url ? validateBundleUrl(item.url, location.origin) : meta.url,
-      poster: item.poster ? validateBundleUrl(item.poster, location.origin) : meta.poster,
-      titleZh: urlParams.get('title')?.trim() || item.titleZh || meta.titleZh,
-      titleEn: urlParams.get('title')?.trim() || item.titleEn || meta.titleEn,
-      expectedBytes: Number(item.bytes) || meta.expectedBytes,
-    };
+    const worlds = data?.worlds;
+    if (worlds && typeof worlds === 'object') {
+      const merged = new Map(sceneCatalog.map((item) => [item.slug, { ...item }]));
+      for (const [slug, item] of Object.entries(worlds)) {
+        if (!item?.url) continue;
+        const prev = merged.get(slug) || {};
+        merged.set(slug, {
+          ...prev,
+          slug,
+          url: validateBundleUrl(item.url, location.origin),
+          poster: item.poster ? validateBundleUrl(item.poster, location.origin) : prev.poster || null,
+          titleZh: item.titleZh || prev.titleZh || slug,
+          titleEn: item.titleEn || prev.titleEn || slug,
+          tagZh: item.tagZh || prev.tagZh || '3DGS 空间',
+          tagEn: item.tagEn || prev.tagEn || '3DGS Space',
+          bytes: Number(item.bytes) || prev.bytes || 0,
+        });
+      }
+      sceneCatalog = Array.from(merged.values());
+      renderSceneGrid();
+      const matched = meta.slug ? merged.get(meta.slug) : null;
+      if (matched) {
+        return {
+          ...meta,
+          url: matched.url,
+          poster: matched.poster || meta.poster,
+          titleZh: urlParams.get('title')?.trim() || matched.titleZh,
+          titleEn: urlParams.get('title')?.trim() || matched.titleEn,
+          expectedBytes: matched.bytes || meta.expectedBytes,
+        };
+      }
+    }
+    return meta;
   } catch {
     return meta;
   }
 }
 
 function showPoster(posterUrl) {
-  if (!posterUrl) return;
+  const el = $('loadPoster');
+  if (!posterUrl) {
+    el.classList.remove('is-loaded');
+    el.style.backgroundImage = '';
+    return;
+  }
   const img = new Image();
   img.crossOrigin = 'anonymous';
   img.onload = () => {
-    const el = $('loadPoster');
     el.style.backgroundImage = `url("${posterUrl.replaceAll('"', '%22')}")`;
     el.classList.add('is-loaded');
   };
   img.src = posterUrl;
 }
 
-async function openShowcase() {
+function switchScene(item) {
+  const nextUrl = new URL(location.href);
+  nextUrl.searchParams.delete('src');
+  nextUrl.searchParams.delete('w');
+  nextUrl.searchParams.delete('title');
+  nextUrl.searchParams.delete('poster');
+  nextUrl.searchParams.set('scene', item.slug);
+  try { history.replaceState(null, '', nextUrl.toString()); } catch {}
+  openShowcase({
+    slug: item.slug,
+    solo: false,
+    url: item.url,
+    poster: item.poster || null,
+    titleZh: item.titleZh,
+    titleEn: item.titleEn,
+    expectedBytes: item.bytes || 0,
+    catalogUrl: `${DEFAULT_BUCKET_BASE}/worlds.json`,
+  });
+}
+
+async function openShowcase(explicitMeta = null) {
+  const ticket = ++loadTicket;
+  activeAbort?.abort();
+  const abortController = new AbortController();
+  activeAbort = abortController;
+
   const overlayEl = $('loadOverlay');
   overlayEl.hidden = false;
   overlayEl.style.opacity = '1';
   document.body.classList.remove('is-ready');
   $('resetSpawn').disabled = true;
+  targetRing.visible = false;
 
   try {
-    targetMeta = resolveShowcaseTarget(location.search, location.origin);
-    refreshLanguage();
+    targetMeta = explicitMeta || resolveShowcaseTarget(location.search, location.origin);
+    document.body.classList.toggle('is-solo', Boolean(targetMeta.solo));
+    $('sceneTrigger').disabled = Boolean(targetMeta.solo);
+    setLanguage(walkEn);
     updateTitles();
-    if (targetMeta.poster) showPoster(targetMeta.poster);
+    showPoster(targetMeta.poster);
+
+    // Release previous world memory before downloading the next ~28 MB bundle on mobile.
+    if (walker) {
+      walker.dispose();
+      walker = null;
+    }
+    if (world) {
+      for (const group of [world.root, world.colliders, world.props]) group.removeFromParent();
+      disposeWorld(world);
+      world = null;
+      masks.clear();
+    }
 
     setProgressUI({ stage: t('正在连接静态存储…'), fraction: 0.02 });
     if (!targetMeta.expectedBytes && targetMeta.catalogUrl) {
-      targetMeta = await hydrateFromCatalog(targetMeta);
+      targetMeta = await hydrateCatalogAndMeta(targetMeta);
+      if (ticket !== loadTicket) return;
       updateTitles();
-      if (targetMeta.poster) showPoster(targetMeta.poster);
+      showPoster(targetMeta.poster);
+    } else if (targetMeta.catalogUrl && !targetMeta.solo) {
+      hydrateCatalogAndMeta(targetMeta);
     }
 
-    const zipBytes = await fetchBundleWithProgress(targetMeta.url, targetMeta.expectedBytes);
+    const zipBytes = await fetchBundleWithProgress(targetMeta.url, targetMeta.expectedBytes, abortController.signal);
+    if (ticket !== loadTicket) return;
     setProgressUI({ stage: t('正在解析点云与物理碰撞…'), fraction: 0.88, bytesLoaded: zipBytes.byteLength, bytesTotal: zipBytes.byteLength });
 
     if (!spark) {
@@ -417,18 +556,13 @@ async function openShowcase() {
       raycastable: false,
       measure: false,
     });
+    if (ticket !== loadTicket) {
+      disposeWorld(nextWorld);
+      return;
+    }
     if (!nextWorld.bundled || !nextWorld.colliders.children.some((m) => m.userData.role === 'floor')) {
       disposeWorld(nextWorld);
       throw new Error('该世界包缺少可行走地面碰撞体');
-    }
-
-    if (walker) {
-      walker.dispose();
-      walker = null;
-    }
-    if (world) {
-      for (const group of [world.root, world.colliders, world.props]) group.removeFromParent();
-      disposeWorld(world);
     }
 
     world = nextWorld;
@@ -461,18 +595,21 @@ async function openShowcase() {
         requestRender(220);
       },
     });
+    if (ticket !== loadTicket) return;
 
     await waitForFirstSplatFrame(world);
+    if (ticket !== loadTicket) return;
     setProgressUI({ stage: t('正在进入出生点…'), fraction: 1, bytesLoaded: zipBytes.byteLength, bytesTotal: zipBytes.byteLength });
 
     overlayEl.style.opacity = '0';
-    setTimeout(() => { overlayEl.hidden = true; }, 280);
+    setTimeout(() => { if (ticket === loadTicket) overlayEl.hidden = true; }, 280);
     document.body.classList.add('is-ready');
     $('resetSpawn').disabled = false;
     $('gestureHint').hidden = false;
     setTimeout(dismissGestureHint, 6500);
     requestRender(400);
   } catch (error) {
+    if (ticket !== loadTicket || error?.name === 'AbortError') return;
     console.error(error);
     setProgressUI({
       stage: `${t('空间加载失败，请检查网络或用系统浏览器重试')} (${error.message || 'Error'})`,
@@ -481,7 +618,7 @@ async function openShowcase() {
   }
 }
 
-$('retryBtn').onclick = () => openShowcase();
+$('retryBtn').onclick = () => openShowcase(targetMeta);
 
 function resizeViewport() {
   const { width, height } = canvas.getBoundingClientRect();
@@ -598,6 +735,8 @@ export const showcase = {
   canvas,
   setQuality,
   requestRender,
+  switchScene,
+  get scenes() { return sceneCatalog; },
   get target() { return targetMeta; },
   get world() { return world; },
   get character() { return walker; },
@@ -615,5 +754,4 @@ export const showcase = {
   },
 };
 
-refreshLanguage();
 await openShowcase();

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from 'three';
 import {
+  BUILTIN_SHOWCASE_SCENES,
   DEFAULT_BUCKET_BASE,
   isInAppWebView,
   resolveShowcaseTarget,
@@ -18,14 +19,26 @@ import { strToU8 } from 'three/addons/libs/fflate.module.js';
 import { readWorldSource, writeWorldBundle } from '../src/files.js';
 import { scanFile } from '../src/examples.js';
 
-test('default showcase URL resolves directly to Tea Courtyard static object bundle', () => {
+test('default showcase URL resolves directly to European Study and includes all 4 flagship scenes', () => {
   const target = resolveShowcaseTarget('', 'https://zeshentian.github.io');
-  assert.equal(target.slug, 'tea-courtyard');
-  assert.equal(target.titleZh, '古风茶院');
-  assert.equal(target.titleEn, 'Tea Courtyard');
-  assert.equal(target.url, `${DEFAULT_BUCKET_BASE}/tea-courtyard.world.zip`);
-  assert.equal(target.poster, `${DEFAULT_BUCKET_BASE}/tea-courtyard.jpg`);
-  assert.equal(target.expectedBytes, 29741665);
+  assert.equal(target.slug, 'european-study');
+  assert.equal(target.solo, false);
+  assert.equal(target.titleEn, 'European Study');
+  assert.equal(target.titleZh, '欧式旧书房');
+  assert.equal(target.url, `${DEFAULT_BUCKET_BASE}/european-study.world.zip`);
+  assert.equal(target.poster, `${DEFAULT_BUCKET_BASE}/european-study.jpg`);
+  assert.equal(target.expectedBytes, 29206641);
+  assert.deepEqual(Object.keys(BUILTIN_SHOWCASE_SCENES), [
+    'european-study',
+    'tea-courtyard',
+    'sunlit-classroom',
+    'san-francisco-hillside',
+  ]);
+
+  const soloTarget = resolveShowcaseTarget('?scene=tea-courtyard&solo=1&lang=zh', 'https://zeshentian.github.io');
+  assert.equal(soloTarget.slug, 'tea-courtyard');
+  assert.equal(soloTarget.solo, true);
+  assert.equal(soloTarget.lang, 'zh');
 });
 
 test('custom scene slug resolves to static bucket and rejects path traversal', () => {

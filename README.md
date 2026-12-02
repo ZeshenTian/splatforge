@@ -16,7 +16,7 @@ Open the URL printed by the development server, normally [http://127.0.0.1:5173/
 ### Web Studio & Read-Only Mobile Showcase
 
 - **Web Studio**: [https://zeshentian.github.io/splatforge/](https://zeshentian.github.io/splatforge/) — Drop a scan or `.world.zip` in your browser to calibrate, adjust collisions, and export. Everything runs locally in your browser.
-- **Read-Only Buyer Walkthrough (`/walk/`)**: [Tea Courtyard Sample](https://zeshentian.github.io/splatforge/walk/?scene=tea-courtyard) — A stripped-down, mobile-first viewer with zero editing panels, determinate download progress, WeChat/in-app browser guidance, virtual thumbstick, two-finger walk, and tap-to-walk navigation. Publish any reviewed `.world.zip` to static object storage with `npm run publish-world -- <bundle.world.zip> --slug <slug>` (supports GitHub Pages static object buckets and S3/R2/OSS endpoints; see [RUNBOOK.md](RUNBOOK.md)).
+- **Read-Only Buyer Walkthrough (`/walk/`)**: [Live 4-Scene Showcase](https://zeshentian.github.io/splatforge/walk/) — A stripped-down, mobile-first viewer (English by default, opens directly into **European Study** with a 4-scene visual switcher for Tea Courtyard, Sunlit Classroom & San Francisco Hillside; append `?solo=1` or `?src=<url>` for private single-scene delivery). Publish any reviewed `.world.zip` to static object storage with `npm run publish-world -- <bundle.world.zip> --slug <slug>` (see [RUNBOOK.md](RUNBOOK.md)).
 
 The Studio chooses a mode from the scan geometry. Open **Adjustments** to fine-tune the result, or use **Advanced settings** to switch modes. **Export** offers a complete bundle, an engine-ready collision export or clean object SPZ, and a Three.js loading snippet.
 
