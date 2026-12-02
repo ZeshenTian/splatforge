@@ -19,6 +19,7 @@ const decoders = [
 ];
 
 async function applicationFiles() {
+  const configuredBucketBase = (process.env.SPLATFORGE_PUBLIC_BASE_URL || '').trim().replace(/\/+$/, '');
   const compiled = await build({
     absWorkingDir: dir,
     entryPoints: ['app.js', 'walk.js', 'loader.js'],
@@ -29,6 +30,9 @@ async function applicationFiles() {
     write: false,
     chunkNames: 'chunk-[hash]',
     logLevel: 'silent',
+    define: {
+      __SPLATFORGE_BUCKET_BASE__: JSON.stringify(configuredBucketBase),
+    },
     plugins: [
       {
         name: 'shared-three',
@@ -42,8 +46,12 @@ async function applicationFiles() {
     ],
   });
   const files = new Map(compiled.outputFiles.map((file) => ['/' + basename(file.path), file.contents]));
+  const walkHtmlRaw = await readFile(resolve(dir, 'walk.html'), 'utf8');
+  const walkHtml = configuredBucketBase
+    ? walkHtmlRaw.replaceAll('https://zeshentian.github.io/splatforge-worlds', configuredBucketBase)
+    : walkHtmlRaw;
   files.set('/index.html', await readFile(resolve(dir, 'index.html')));
-  files.set('/walk/index.html', await readFile(resolve(dir, 'walk.html')));
+  files.set('/walk/index.html', Buffer.from(walkHtml, 'utf8'));
   files.set('/tokens.css', await readFile(resolve(dir, 'tokens.css')));
   files.set('/style.css', await readFile(resolve(dir, 'style.css')));
   files.set('/walk.css', await readFile(resolve(dir, 'walk.css')));

@@ -1,4 +1,9 @@
-export const DEFAULT_BUCKET_BASE = 'https://zeshentian.github.io/splatforge-worlds';
+// Build-time override (e.g. Alibaba Cloud OSS Hong Kong bucket) via SPLATFORGE_PUBLIC_BASE_URL.
+const CONFIGURED_BUCKET_BASE = typeof __SPLATFORGE_BUCKET_BASE__ === 'string' && __SPLATFORGE_BUCKET_BASE__
+  ? __SPLATFORGE_BUCKET_BASE__.replace(/\/+$/, '')
+  : 'https://zeshentian.github.io/splatforge-worlds';
+
+export const DEFAULT_BUCKET_BASE = CONFIGURED_BUCKET_BASE;
 export const DEFAULT_SCENE_SLUG = 'tea-courtyard';
 
 export const BUILTIN_SHOWCASE_SCENES = Object.freeze({

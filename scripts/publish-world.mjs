@@ -21,7 +21,7 @@ Options:
   --title-zh <text>      Chinese display title
   --title-en <text>      English display title
   --poster <image>       Optional preview image (.jpg/.png/.webp); auto-detects preview.jpg
-  --provider <auto|github|s3>  Static storage backend (default: auto)
+  --provider <auto|github|s3|oss>  Static storage backend (default: auto)
   --bucket-repo <repo>   GitHub static bucket repo (default: ZeshenTian/splatforge-worlds)
   --viewer-url <url>     Public read-only showcase base URL
   --no-wait              Return without waiting for CDN propagation
@@ -110,7 +110,28 @@ function hmac(key, data, encoding) {
   return createHmac('sha256', key).update(data).digest(encoding);
 }
 
-// Dependency-free AWS Signature Version 4 PUT uploader for Cloudflare R2, Alibaba OSS, AWS S3, and COS.
+// Native Alibaba Cloud OSS V1 virtual-hosted-style request signer (avoids path-style 403 errors).
+export function signOssPutRequest({ method = 'PUT', endpoint = 'https://oss-cn-hongkong.aliyuncs.com', bucket, key, accessKeyId, accessKeySecret, contentType, cacheControl, now = new Date() }) {
+  const normalizedEndpoint = /^https?:\/\//i.test(endpoint) ? endpoint : `https://${endpoint}`;
+  const base = new URL(normalizedEndpoint);
+  const host = base.host.startsWith(`${bucket}.`) ? base.host : `${bucket}.${base.host}`;
+  const cleanKey = key.replace(/^\/+/, '');
+  const encodedKey = cleanKey.split('/').map(encodeURIComponent).join('/');
+  const date = now.toUTCString();
+  const stringToSign = [method, '', contentType, date, `/${bucket}/${cleanKey}`].join('\n');
+  const signature = createHmac('sha1', accessKeySecret).update(stringToSign).digest('base64');
+  return {
+    url: `${base.protocol}//${host}/${encodedKey}`,
+    headers: {
+      Date: date,
+      'Content-Type': contentType,
+      ...(cacheControl && { 'Cache-Control': cacheControl }),
+      Authorization: `OSS ${accessKeyId}:${signature}`,
+    },
+  };
+}
+
+// Dependency-free AWS Signature Version 4 PUT uploader for Cloudflare R2, AWS S3, and COS.
 export function signS3PutRequest({ method = 'PUT', endpoint, bucket, key, region = 'auto', accessKeyId, secretAccessKey, contentType, cacheControl, payloadHash = 'UNSIGNED-PAYLOAD', now = new Date() }) {
   const base = new URL(endpoint);
   const encodedKey = key.split('/').map(encodeURIComponent).join('/');
@@ -275,6 +296,94 @@ async function waitForGitHubPages(repo, objectUrl, expectedBytes) {
     await new Promise((r) => setTimeout(r, 3000));
   }
   throw new Error(`Timed out waiting for static object URL to become live: ${objectUrl}`);
+}
+
+async function publishToOss({ bundlePath, bundleBytes, manifest, slug, titleZh, titleEn, posterFile, viewerUrl }) {
+  const endpoint = process.env.SPLATFORGE_OSS_ENDPOINT || process.env.SPLATFORGE_S3_ENDPOINT || 'https://oss-cn-hongkong.aliyuncs.com';
+  const bucket = process.env.SPLATFORGE_OSS_BUCKET || process.env.SPLATFORGE_S3_BUCKET;
+  const accessKeyId = process.env.SPLATFORGE_OSS_ACCESS_KEY_ID || process.env.SPLATFORGE_S3_ACCESS_KEY_ID;
+  const accessKeySecret = process.env.SPLATFORGE_OSS_ACCESS_KEY_SECRET || process.env.SPLATFORGE_S3_SECRET_ACCESS_KEY;
+  const prefix = (process.env.SPLATFORGE_OSS_PREFIX || process.env.SPLATFORGE_S3_PREFIX || '').replace(/^\/+|\/+$/g, '');
+  if (!bucket || !accessKeyId || !accessKeySecret) {
+    throw new Error(
+      'Missing Alibaba Cloud OSS env vars. Set SPLATFORGE_OSS_BUCKET, SPLATFORGE_OSS_ACCESS_KEY_ID, and SPLATFORGE_OSS_ACCESS_KEY_SECRET (optional: SPLATFORGE_OSS_ENDPOINT, default https://oss-cn-hongkong.aliyuncs.com).',
+    );
+  }
+  const normalizedEndpoint = /^https?:\/\//i.test(endpoint) ? endpoint : `https://${endpoint}`;
+  const endpointUrl = new URL(normalizedEndpoint);
+  const host = endpointUrl.host.startsWith(`${bucket}.`) ? endpointUrl.host : `${bucket}.${endpointUrl.host}`;
+  const defaultPublicBase = `${endpointUrl.protocol}//${host}`;
+  const publicBase = (process.env.SPLATFORGE_PUBLIC_BASE_URL || defaultPublicBase).replace(/\/+$/, '');
+  const keyPrefix = prefix ? `${prefix}/` : '';
+
+  const putObject = async (key, body, contentType, cacheControl) => {
+    const signed = signOssPutRequest({
+      endpoint: normalizedEndpoint,
+      bucket,
+      key,
+      accessKeyId,
+      accessKeySecret,
+      contentType,
+      cacheControl,
+    });
+    const res = await fetch(signed.url, { method: 'PUT', headers: signed.headers, body });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => '');
+      throw new Error(`Alibaba Cloud OSS PUT ${key} failed with HTTP ${res.status}${detail ? `: ${detail.slice(0, 200)}` : ''}`);
+    }
+    return `${publicBase}/${key}`;
+  };
+
+  const worldKey = `${keyPrefix}${slug}.world.zip`;
+  const worldUrl = await putObject(worldKey, await readFile(bundlePath), 'application/zip', 'public, max-age=3600');
+
+  let posterUrl = null;
+  if (posterFile) {
+    const posterKey = `${keyPrefix}${slug}.jpg`;
+    posterUrl = await putObject(posterKey, await readFile(posterFile), 'image/jpeg', 'public, max-age=86400');
+  }
+
+  const catalogKey = `${keyPrefix}worlds.json`;
+  let catalog = { version: 1, worlds: {} };
+  try {
+    const existing = await fetch(`${publicBase}/${catalogKey}?v=${Date.now()}`);
+    if (existing.ok) {
+      const parsed = await existing.json();
+      if (parsed && typeof parsed.worlds === 'object') catalog = parsed;
+    }
+  } catch {
+    /* Initialize catalog on first publish. */
+  }
+  catalog.worlds[slug] = {
+    slug,
+    titleZh: titleZh || slug,
+    titleEn: titleEn || titleZh || slug,
+    url: worldUrl,
+    ...(posterUrl && { poster: posterUrl }),
+    bytes: bundleBytes,
+    spawn: manifest.spawn ?? null,
+    updatedAt: new Date().toISOString(),
+  };
+  await putObject(catalogKey, Buffer.from(JSON.stringify(catalog, null, 2) + '\n', 'utf8'), 'application/json; charset=utf-8', 'public, max-age=60');
+
+  const bucketRoot = prefix ? `${publicBase}/${prefix}` : publicBase;
+  const showcaseUrl = buildShowcaseUrl(viewerUrl, {
+    slug,
+    worldUrl,
+    defaultBucketBase: bucketRoot,
+    titleZh,
+    titleEn,
+  });
+  return {
+    ok: true,
+    provider: 'aliyun-oss',
+    bucket,
+    slug,
+    bytes: bundleBytes,
+    worldUrl,
+    posterUrl,
+    showcaseUrl,
+  };
 }
 
 async function publishToS3({ bundlePath, bundleBytes, slug, titleZh, titleEn, posterFile, viewerUrl }) {
@@ -454,7 +563,10 @@ async function main() {
   const titleZh = values['title-zh'] || values.title || slug;
   const titleEn = values['title-en'] || values.title || slug;
   const viewerUrl = values['viewer-url'] || process.env.SPLATFORGE_VIEWER_URL || 'https://zeshentian.github.io/splatforge/walk/';
-  const providerChoice = values.provider || process.env.SPLATFORGE_STORAGE_PROVIDER || (process.env.SPLATFORGE_S3_BUCKET ? 's3' : 'github');
+  const detectedProvider = process.env.SPLATFORGE_OSS_BUCKET || /aliyuncs\.com/i.test(process.env.SPLATFORGE_S3_ENDPOINT || '')
+    ? 'oss'
+    : (process.env.SPLATFORGE_S3_BUCKET ? 's3' : 'github');
+  const providerChoice = values.provider || process.env.SPLATFORGE_STORAGE_PROVIDER || detectedProvider;
 
   const tempDir = await mkdtemp(join(tmpdir(), 'splatforge-poster-'));
   try {
@@ -462,7 +574,18 @@ async function main() {
     const compressedPoster = join(tempDir, `${slug}.jpg`);
     const hasPoster = await maybeCompressPoster(autoPoster, compressedPoster);
 
-    const result = providerChoice === 's3'
+    const result = providerChoice === 'oss'
+      ? await publishToOss({
+          bundlePath,
+          bundleBytes: info.size,
+          manifest: inspected.manifest,
+          slug,
+          titleZh,
+          titleEn,
+          posterFile: hasPoster ? compressedPoster : null,
+          viewerUrl,
+        })
+      : providerChoice === 's3'
       ? await publishToS3({
           bundlePath,
           bundleBytes: info.size,
