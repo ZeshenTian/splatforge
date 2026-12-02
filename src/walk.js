@@ -183,7 +183,12 @@ function renderSceneGrid() {
     grid.append(btn);
   }
   const countEl = $('sceneCount');
-  if (countEl) countEl.textContent = String(sceneCatalog.length);
+  if (countEl) {
+    const activeIdx = sceneCatalog.findIndex((item) => item.slug === targetMeta?.slug);
+    countEl.textContent = activeIdx >= 0
+      ? `${activeIdx + 1}/${sceneCatalog.length}`
+      : String(sceneCatalog.length);
+  }
   const headingEl = document.querySelector('.switcher-heading');
   if (headingEl) {
     headingEl.textContent = en
@@ -196,9 +201,30 @@ function updateTitles() {
   if (!targetMeta) return;
   const en = document.documentElement.lang === 'en';
   const name = en ? targetMeta.titleEn : targetMeta.titleZh;
+  const isMulti = !targetMeta.solo && sceneCatalog.length > 1;
   $('sceneTitle').textContent = name;
-  $('loadTitle').textContent = name;
-  document.title = en ? `${name} · 3D Walkthrough` : `${name} · 3D 实景漫游`;
+  const tagEl = $('loadTag');
+  const subtitleEl = $('loadSubtitle');
+  if (isMulti) {
+    if (tagEl) {
+      tagEl.textContent = en
+        ? `Interactive 3D Preview · ${sceneCatalog.length} Spaces`
+        : `3D 实景在线预览 · 共 ${sceneCatalog.length} 套场景`;
+    }
+    $('loadTitle').textContent = en ? 'SplatForge 3D Pack Preview' : 'SplatForge 场景包在线预览';
+    if (subtitleEl) {
+      subtitleEl.hidden = false;
+      subtitleEl.textContent = en
+        ? `Now entering: ${name} · Switch spaces anytime`
+        : `正在进入：${name} · 进入后可随时切换`;
+    }
+    document.title = en ? `SplatForge 3D Preview · ${name}` : `SplatForge 在线预览 · ${name}`;
+  } else {
+    if (tagEl) tagEl.textContent = en ? 'Interactive 3D Preview' : '3D 实景在线预览';
+    $('loadTitle').textContent = name;
+    if (subtitleEl) subtitleEl.hidden = true;
+    document.title = en ? `${name} · 3D Preview` : `${name} · 3D 实景预览`;
+  }
   $('qualityBtn').textContent = qualityLabel(qualityMode);
   if (!coarsePointer && !document.body.classList.contains('has-touch')) {
     $('gestureHint').textContent = t('WASD 行走 · 拖动环视 · 点击地面自动前往');
