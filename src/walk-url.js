@@ -1,19 +1,46 @@
-// Build-time override (e.g. Alibaba Cloud OSS Hong Kong bucket) via SPLATFORGE_PUBLIC_BASE_URL.
-const CONFIGURED_BUCKET_BASE = typeof __SPLATFORGE_BUCKET_BASE__ === 'string' && __SPLATFORGE_BUCKET_BASE__
-  ? __SPLATFORGE_BUCKET_BASE__.replace(/\/+$/, '')
-  : 'https://zeshentian.github.io/splatforge-worlds';
-
-export const DEFAULT_BUCKET_BASE = CONFIGURED_BUCKET_BASE;
-export const DEFAULT_SCENE_SLUG = 'tea-courtyard';
+export const DEFAULT_BUCKET_BASE = 'https://zeshentian.github.io/splatforge-worlds';
+export const DEFAULT_SCENE_SLUG = 'european-study';
 
 export const BUILTIN_SHOWCASE_SCENES = Object.freeze({
+  'european-study': Object.freeze({
+    slug: 'european-study',
+    titleZh: '欧式旧书房',
+    titleEn: 'European Study',
+    tagZh: '室内 · 古典书房',
+    tagEn: 'Indoor · Library',
+    url: `${DEFAULT_BUCKET_BASE}/european-study.world.zip`,
+    poster: `${DEFAULT_BUCKET_BASE}/european-study.jpg`,
+    bytes: 29206641,
+  }),
   'tea-courtyard': Object.freeze({
     slug: 'tea-courtyard',
     titleZh: '古风茶院',
     titleEn: 'Tea Courtyard',
+    tagZh: '室外 · 中式庭院',
+    tagEn: 'Outdoor · Courtyard',
     url: `${DEFAULT_BUCKET_BASE}/tea-courtyard.world.zip`,
     poster: `${DEFAULT_BUCKET_BASE}/tea-courtyard.jpg`,
     bytes: 29741665,
+  }),
+  'sunlit-classroom': Object.freeze({
+    slug: 'sunlit-classroom',
+    titleZh: '日光教室',
+    titleEn: 'Sunlit Classroom',
+    tagZh: '室内 · 午后教室',
+    tagEn: 'Indoor · Classroom',
+    url: `${DEFAULT_BUCKET_BASE}/sunlit-classroom.world.zip`,
+    poster: `${DEFAULT_BUCKET_BASE}/sunlit-classroom.jpg`,
+    bytes: 29185160,
+  }),
+  'san-francisco-hillside': Object.freeze({
+    slug: 'san-francisco-hillside',
+    titleZh: '旧金山坡街',
+    titleEn: 'San Francisco Hillside',
+    tagZh: '室外 · 晚霞坡街',
+    tagEn: 'Outdoor · Hillside',
+    url: `${DEFAULT_BUCKET_BASE}/san-francisco-hillside.world.zip`,
+    poster: `${DEFAULT_BUCKET_BASE}/san-francisco-hillside.jpg`,
+    bytes: 29121742,
   }),
 });
 
@@ -57,6 +84,9 @@ export function resolveShowcaseTarget(search = '', origin = 'https://zeshentian.
   const params = new URLSearchParams(search);
   const customTitle = params.get('title')?.trim() || '';
   const explicitSrc = params.get('src')?.trim() || '';
+  const solo = Boolean(explicitSrc || params.get('solo') === '1');
+  const langParam = params.get('lang');
+  const lang = langParam === 'zh' || langParam === 'en' ? langParam : null;
 
   if (explicitSrc) {
     const url = validateBundleUrl(explicitSrc, origin);
@@ -65,6 +95,8 @@ export function resolveShowcaseTarget(search = '', origin = 'https://zeshentian.
       .replace(/[-_]+/g, ' ');
     return {
       slug: null,
+      solo: true,
+      lang,
       url,
       poster: params.get('poster') ? validateBundleUrl(params.get('poster'), origin) : null,
       titleZh: customTitle || fallbackName || '3D 漫游空间',
@@ -80,6 +112,8 @@ export function resolveShowcaseTarget(search = '', origin = 'https://zeshentian.
   if (builtin) {
     return {
       slug,
+      solo,
+      lang,
       url: builtin.url,
       poster: builtin.poster,
       titleZh: customTitle || builtin.titleZh,
@@ -91,6 +125,8 @@ export function resolveShowcaseTarget(search = '', origin = 'https://zeshentian.
 
   return {
     slug,
+    solo,
+    lang,
     url: `${DEFAULT_BUCKET_BASE}/${slug}.world.zip`,
     poster: null,
     titleZh: customTitle || slug,
